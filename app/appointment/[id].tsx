@@ -46,6 +46,11 @@ import { AppointmentTabKey, IAppointmentDetails, IService } from '@/components/a
 import { buildStaticMapUrl } from '@/components/appointment/staticMap';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+/** Back / chat buttons row in the hero (36px button + 8px gap under it). */
+const HERO_TOP_BUTTONS = 44;
+/** Empty space between those buttons and the customer name: more map is visible, and it is the pull handle. */
+const HERO_HANDLE_SPACE = 56;
+
 /** "Today", "Tue, Dec 9" or, outside this year, "Tue, Dec 9, 2027". */
 function visitDateLabel(date: string | Date | undefined) {
   if (!date) return '';
@@ -148,6 +153,38 @@ export default function AppointmentDetailsScreen() {
     scrollY.value = e.contentOffset.y;
   });
 
+  // Shared by both pull gestures (the whole screen and the handle under the top buttons)
+  const pullOnStart = () => {
+    'worklet';
+    pullStart.value = pullY.value;
+  };
+  const pullOnUpdate = (e: { translationY: number }) => {
+    'worklet';
+    const raw = pullStart.value + e.translationY;
+    if (raw <= 0) pullY.value = 0;
+    else if (raw <= maxPull) pullY.value = raw;
+    else pullY.value = maxPull + (raw - maxPull) * 0.25; // rubber-band past the open position
+  };
+  const pullOnEnd = (e: { velocityY: number }) => {
+    'worklet';
+    // Fling decides first; otherwise snap to whichever position is closer (opening is
+    // made a little easier than closing so a modest pull is enough to reveal the map)
+    let open: boolean;
+    if (e.velocityY > 600) open = true;
+    else if (e.velocityY < -600) open = false;
+    else open = pullY.value > maxPull * (pullStart.value > 1 ? 0.5 : 0.35);
+    pullY.value = withSpring(open ? maxPull : 0, { damping: 20, stiffness: 180, mass: 0.7, overshootClamping: true });
+    runOnJS(setHeroOpen)(open);
+  };
+  const pullOnFinalize = (_: unknown, success: boolean) => {
+    'worklet';
+    if (!success) {
+      const open = pullY.value > maxPull / 2;
+      pullY.value = withSpring(open ? maxPull : 0, { damping: 20, stiffness: 180, mass: 0.7, overshootClamping: true });
+      runOnJS(setHeroOpen)(open);
+    }
+  };
+
   const pullGesture = useMemo(
     () =>
       Gesture.Pan()
@@ -179,34 +216,36 @@ export default function AppointmentDetailsScreen() {
           }
           if (dy > 8 && scrollY.value <= 0) state.activate();
         })
-        .onStart(() => {
-          pullStart.value = pullY.value;
-        })
-        .onUpdate((e) => {
-          const raw = pullStart.value + e.translationY;
-          if (raw <= 0) pullY.value = 0;
-          else if (raw <= maxPull) pullY.value = raw;
-          else pullY.value = maxPull + (raw - maxPull) * 0.25; // rubber-band past the open position
-        })
-        .onEnd((e) => {
-          // Fling decides first; otherwise snap to whichever position is closer (opening is
-          // made a little easier than closing so a modest pull is enough to reveal the map)
-          let open: boolean;
-          if (e.velocityY > 600) open = true;
-          else if (e.velocityY < -600) open = false;
-          else open = pullY.value > maxPull * (pullStart.value > 1 ? 0.5 : 0.35);
-          pullY.value = withSpring(open ? maxPull : 0, { damping: 20, stiffness: 180, mass: 0.7, overshootClamping: true });
-          runOnJS(setHeroOpen)(open);
-        })
-        .onFinalize((_, success) => {
-          if (!success) {
-            const open = pullY.value > maxPull / 2;
-            pullY.value = withSpring(open ? maxPull : 0, { damping: 20, stiffness: 180, mass: 0.7, overshootClamping: true });
-            runOnJS(setHeroOpen)(open);
-          }
-        }),
+        .onStart(pullOnStart)
+        .onUpdate(pullOnUpdate)
+        .onEnd(pullOnEnd)
+        .onFinalize(pullOnFinalize),
     [maxPull],
   );
+
+  // The empty space under the back / chat buttons: a dedicated handle. Its own detector sits
+  // deeper than the screen-wide one, so it wins there and starts on a plain vertical move —
+  // no need to hit a spot free of buttons, and no fight with the ScrollView.
+  const handlePullGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetY([-6, 6])
+        .failOffsetX([-15, 15])
+        .onStart(pullOnStart)
+        .onUpdate((e) => {
+          // Closed and scrolled down: the hero is partly off screen, a pull here would look odd
+          if (pullStart.value <= 1 && scrollY.value > 0) return;
+          pullOnUpdate(e);
+        })
+        .onEnd(pullOnEnd)
+        .onFinalize(pullOnFinalize),
+    [maxPull],
+  );
+
+  // Back / chat float above the hero: they scroll away with it but ignore the pull
+  const heroTopButtonsStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: -scrollY.value }],
+  }));
 
   const pulledContentStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: pullY.value }],
@@ -226,7 +265,13 @@ export default function AppointmentDetailsScreen() {
     opacity: 1 - Math.min(1, pullY.value / maxPull) * 0.5,
   }));
 
+  // Tab tapped → the pager animates there and reports every intermediate offset on the way.
+  // Those offsets must not move the highlight (it used to jump target → old → target).
+  // Holds the tapped tab until the pager arrives or the user grabs it.
+  const tapTargetRef = useRef<AppointmentTabKey | null>(null);
+
   const switchTab = (key: AppointmentTabKey) => {
+    tapTargetRef.current = key === activeTab ? null : key;
     setActiveTab(key);
     setSettledTab(key);
     pagerRef.current?.scrollTo({ x: TAB_ORDER.indexOf(key) * pageWidth, animated: true });
@@ -235,6 +280,12 @@ export default function AppointmentDetailsScreen() {
   const tabAtOffset = (x: number) => TAB_ORDER[Math.max(0, Math.min(TAB_ORDER.length - 1, Math.round(x / pageWidth)))];
 
   const onPagerScroll = (x: number) => {
+    const target = tapTargetRef.current;
+    if (target) {
+      // Programmatic scroll: ignore until it reaches the tapped page
+      if (Math.abs(x - TAB_ORDER.indexOf(target) * pageWidth) < 1) tapTargetRef.current = null;
+      return;
+    }
     const key = tabAtOffset(x);
     if (key !== activeTab) setActiveTab(key);
   };
@@ -559,7 +610,8 @@ export default function AppointmentDetailsScreen() {
     { label: 'Finished', color: c.warning, gradient: c.heroGradientWarning, icon: { ios: 'arrow.counterclockwise.circle.fill', android: 'replay', web: 'replay' } as const, action: 'Reactivate' },
   ];
   const currentStatus = statusConfig[appointment.status] || statusConfig[0];
-  const customerName = appointment.job.customer?.name || 'Unknown Client';
+  const customer = appointment.job.customer;
+  const customerName = customer?.name || 'Unknown Client';
 
   const heroMapUrl = heroHeight
     ? buildStaticMapUrl({
@@ -642,29 +694,48 @@ export default function AppointmentDetailsScreen() {
                     </Animated.View>
                   )}
 
-                  {/* Back button; on the right — this appointment in the staff chat */}
-                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                    <Pressable
-                      onPress={() => router.back()}
-                      style={({ pressed }) => [styles.heroBackBtn, pressed && { opacity: 0.7 }]}
-                      hitSlop={12}
-                    >
-                      <SymbolView
-                        name={{ ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' }}
-                        size={18}
-                        tintColor="#ffffff"
-                      />
-                    </Pressable>
-                    <ChatEntityButton
-                      entity={{ type: 'appointment', id: appointment.id }}
-                      suggestedUserIds={appointment.techs?.map((t) => t.id) ?? []}
-                      tint="#ffffff"
-                      background="rgba(255,255,255,0.2)"
-                    />
-                  </View>
+                  {/* Drag handle: the space under the back / chat buttons (they float above it, fixed).
+                      Nothing interactive here, so a pull down always opens the map. */}
+                  <GestureDetector gesture={handlePullGesture}>
+                    <View style={{ height: HERO_TOP_BUTTONS + HERO_HANDLE_SPACE }} />
+                  </GestureDetector>
 
-                  {/* Customer Name */}
-                  <Text style={styles.heroCustomerName}>{customerName}</Text>
+                  {/* Customer: name + jobs count open the profile, the pencil edits the customer (as in the Info tab) */}
+                  <View style={styles.heroCustomerRow}>
+                    <Pressable
+                      onPress={() => customer && router.push(`/customer/${customer.id}` as any)}
+                      disabled={!customer}
+                      style={({ pressed }) => [{ flex: 1, gap: 6 }, pressed && { opacity: 0.7 }]}
+                    >
+                      <Text style={styles.heroCustomerName} numberOfLines={2}>
+                        {customerName}
+                      </Text>
+                      {customer && (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <View style={styles.heroJobsChip}>
+                            <Text style={styles.heroJobsChipText}>
+                              {customer.jobsCount ?? 0} {customer.jobsCount === 1 ? 'job' : 'jobs'}
+                            </Text>
+                          </View>
+                          <Text style={styles.heroProfileLink}>View profile ›</Text>
+                        </View>
+                      )}
+                    </Pressable>
+                    {customer && (
+                      <Pressable
+                        onPress={() =>
+                          router.push({
+                            pathname: '/customer/edit',
+                            params: { id: customer.id, name: customer.name, phone: customer.phone || '', email: customer.email || '' },
+                          })
+                        }
+                        style={({ pressed }) => [styles.heroBackBtn, { marginBottom: 0 }, pressed && { opacity: 0.7 }]}
+                        hitSlop={8}
+                      >
+                        <SymbolView name={{ ios: 'square.and.pencil', android: 'edit', web: 'edit' }} size={16} tintColor="#ffffff" />
+                      </Pressable>
+                    )}
+                  </View>
                 </View>
               </Animated.View>
 
@@ -811,6 +882,7 @@ export default function AppointmentDetailsScreen() {
               showsHorizontalScrollIndicator={false}
               scrollEventThrottle={16}
               onScroll={(e) => onPagerScroll(e.nativeEvent.contentOffset.x)}
+              onScrollBeginDrag={() => (tapTargetRef.current = null)}
               onMomentumScrollEnd={(e) => onPagerSettled(e.nativeEvent.contentOffset.x)}
               contentContainerStyle={{ alignItems: 'flex-start' }}
               style={{ height: pageHeights[settledTab], overflow: 'hidden', backgroundColor: c.bg }}
@@ -864,6 +936,27 @@ export default function AppointmentDetailsScreen() {
           </Animated.ScrollView>
         </Animated.View>
       </GestureDetector>
+
+      {/* Back button; on the right — this appointment in the staff chat. Outside the pull: stays put while the map opens */}
+      <Animated.View pointerEvents="box-none" style={[styles.heroTopButtons, heroTopButtonsStyle]}>
+        <Pressable
+          onPress={() => router.back()}
+          style={({ pressed }) => [styles.heroBackBtn, pressed && { opacity: 0.7 }]}
+          hitSlop={12}
+        >
+          <SymbolView
+            name={{ ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' }}
+            size={18}
+            tintColor="#ffffff"
+          />
+        </Pressable>
+        <ChatEntityButton
+          entity={{ type: 'appointment', id: appointment.id }}
+          suggestedUserIds={appointment.techs?.map((t) => t.id) ?? []}
+          tint="#ffffff"
+          background="rgba(255,255,255,0.2)"
+        />
+      </Animated.View>
 
       <View
         style={[styles.bottomActionBar, { backgroundColor: c.actionBar, borderTopColor: c.cardBorder, paddingBottom: Math.max(insets.bottom, 12) }]}

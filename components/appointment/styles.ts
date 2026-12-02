@@ -92,6 +92,15 @@ export const styles = StyleSheet.create({
     right: 0,
     overflow: 'hidden',
   },
+  heroTopButtons: {
+    position: 'absolute',
+    top: 60, // = heroSection.paddingTop
+    left: 20,
+    right: 20,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+  },
   heroBackBtn: {
     width: 36,
     height: 36,
@@ -129,11 +138,32 @@ export const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#ffffff',
   },
+  heroCustomerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 12,
+    marginTop: 4,
+  },
   heroCustomerName: {
     fontSize: 26,
     fontWeight: '800',
     color: '#ffffff',
-    marginTop: 4,
+  },
+  heroJobsChip: {
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  heroJobsChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
+  heroProfileLink: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.85)',
   },
   visitCard: {
     marginHorizontal: 16,
