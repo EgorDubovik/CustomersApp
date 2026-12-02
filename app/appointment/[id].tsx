@@ -46,6 +46,31 @@ import { AppointmentTabKey, IAppointmentDetails, IService } from '@/components/a
 import { buildStaticMapUrl } from '@/components/appointment/staticMap';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+/** "Today", "Tue, Dec 9" or, outside this year, "Tue, Dec 9, 2027". */
+function visitDateLabel(date: string | Date | undefined) {
+  if (!date) return '';
+  const d = new Date(date);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return 'Today';
+  return formatDate(d, d.getFullYear() === now.getFullYear() ? 'DDD, MMM D' : 'DDD, MMM D, YYYY');
+}
+
+/** "2 h", "1 h 30 min", "45 min" — empty when the range is missing or invalid. */
+function visitDurationLabel(start: string | Date | undefined, end: string | Date | undefined) {
+  if (!start || !end) return '';
+  const minutes = Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60000);
+  if (!Number.isFinite(minutes) || minutes <= 0) return '';
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return [h ? `${h} h` : '', m ? `${m} min` : ''].filter(Boolean).join(' ');
+}
+
+/** "1 visit · ", "4 visits · " — empty when the job's visits weren't loaded. */
+function visitsCountLabel(count: number | undefined) {
+  if (!count) return '';
+  return `${count} ${count === 1 ? 'visit' : 'visits'} · `;
+}
+
 export default function AppointmentDetailsScreen() {
   const { id } = useLocalSearchParams();
   const router = useRouter();
@@ -640,94 +665,92 @@ export default function AppointmentDetailsScreen() {
 
                   {/* Customer Name */}
                   <Text style={styles.heroCustomerName}>{customerName}</Text>
-
-                  {/* Date & Time */}
-                  <View style={styles.heroTimeRow}>
-                    <Pressable
-                      onPress={() => setJobHistoryModalVisible(true)}
-                      style={({ pressed }) => [styles.heroTimePill, pressed && { opacity: 0.75 }]}
-                    >
-                      <SymbolView
-                        name={{ ios: 'calendar', android: 'calendar_today', web: 'calendar_today' }}
-                        size={12}
-                        tintColor="rgba(255,255,255,0.9)"
-                      />
-                      <Text style={styles.heroTimeText}>
-                        {formatDate(appointment.start, 'MMM DD, YYYY')}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => setJobHistoryModalVisible(true)}
-                      style={({ pressed }) => [styles.heroTimePill, pressed && { opacity: 0.75 }]}
-                    >
-                      <SymbolView
-                        name={{ ios: 'clock', android: 'schedule', web: 'schedule' }}
-                        size={12}
-                        tintColor="rgba(255,255,255,0.9)"
-                      />
-                      <Text style={styles.heroTimeText}>
-                        {formatDate(appointment.start, 'hh:mm A')} — {formatDate(appointment.end, 'hh:mm A')}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={handleOpenEditTimeModal}
-                      style={({ pressed }) => [
-                        styles.heroTimePill,
-                        { backgroundColor: 'rgba(255,255,255,0.3)' },
-                        pressed && { opacity: 0.75 },
-                      ]}
-                    >
-                      <SymbolView
-                        name={{ ios: 'pencil', android: 'edit', web: 'edit' }}
-                        size={12}
-                        tintColor="#ffffff"
-                      />
-                      <Text style={styles.heroTimeText}>Edit</Text>
-                    </Pressable>
-                  </View>
                 </View>
               </Animated.View>
 
               <View style={{ backgroundColor: c.bg, paddingBottom: 12 }}>
-                {/* Address (below the map) — tap opens maps, copy button copies to clipboard */}
-                {appointment.job.address?.full && (
+                {/* ═══ VISIT CARD: where → when → reschedule / new visit ══════════════════ */}
+                <View style={[styles.visitCard, { backgroundColor: c.card, borderColor: c.cardBorder }]}>
+                  {appointment.job.address?.full && (
+                    <>
+                      {/* Address — tap opens maps, copy button copies to clipboard */}
+                      <Pressable
+                        onPress={() => {
+                          const address = encodeURIComponent(appointment.job.address!.full);
+                          let url = '';
+                          if (navigationMap === 'google') {
+                            url = `https://www.google.com/maps/dir/?api=1&destination=${address}`;
+                          } else {
+                            url = Platform.select({
+                              ios: `maps://app?daddr=${address}`,
+                              android: `google.navigation:q=${address}`,
+                              default: `https://www.google.com/maps/dir/?api=1&destination=${address}`,
+                            }) || '';
+                          }
+                          Linking.openURL(url);
+                        }}
+                        style={({ pressed }) => [styles.visitRow, pressed && { opacity: 0.6 }]}
+                      >
+                        <Text style={[styles.addressText, { color: c.text }]} numberOfLines={2}>
+                          {appointment.job.address.full}
+                        </Text>
+                        <Pressable
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            Clipboard.setStringAsync(appointment.job.address!.full);
+                            showToast({ message: 'Address copied to clipboard', type: 'success' });
+                          }}
+                          style={({ pressed }) => [styles.addressCopyBtn, { backgroundColor: c.primaryMuted }, pressed && { opacity: 0.6 }]}
+                          hitSlop={6}
+                        >
+                          <SymbolView name={{ ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' }} size={14} tintColor={c.primary} />
+                        </Pressable>
+                      </Pressable>
+                      <View style={[styles.visitDivider, { backgroundColor: c.divider }]} />
+                    </>
+                  )}
+
+                  {/* Date & time — tap opens the job history */}
                   <Pressable
-                    onPress={() => {
-                      const address = encodeURIComponent(appointment.job.address!.full);
-                      let url = '';
-                      if (navigationMap === 'google') {
-                        url = `https://www.google.com/maps/dir/?api=1&destination=${address}`;
-                      } else {
-                        url = Platform.select({
-                          ios: `maps://app?daddr=${address}`,
-                          android: `google.navigation:q=${address}`,
-                          default: `https://www.google.com/maps/dir/?api=1&destination=${address}`,
-                        }) || '';
-                      }
-                      Linking.openURL(url);
-                    }}
-                    style={({ pressed }) => [styles.addressRow, { backgroundColor: c.card, borderColor: c.cardBorder }, pressed && { opacity: 0.75 }]}
+                    onPress={() => setJobHistoryModalVisible(true)}
+                    style={({ pressed }) => [styles.visitRow, pressed && { opacity: 0.6 }]}
                   >
-                    <Text style={[styles.addressText, { color: c.text }]} numberOfLines={2}>
-                      {appointment.job.address.full}
-                    </Text>
-                    <Pressable
-                      onPress={(e) => {
-                        e.stopPropagation();
-                        Clipboard.setStringAsync(appointment.job.address!.full);
-                        showToast({ message: 'Address copied to clipboard', type: 'success' });
-                      }}
-                      style={({ pressed }) => [styles.addressCopyBtn, { backgroundColor: c.primaryMuted }, pressed && { opacity: 0.6 }]}
-                      hitSlop={6}
-                    >
-                      <SymbolView
-                        name={{ ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' }}
-                        size={14}
-                        tintColor={c.primary}
-                      />
-                    </Pressable>
+                    <SymbolView name={{ ios: 'calendar', android: 'calendar_today', web: 'calendar_today' }} size={18} tintColor={c.primary} />
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
+                        <Text style={[styles.visitTimeText, { color: c.text, flex: 1 }]} numberOfLines={1}>
+                          {visitDateLabel(appointment.start)} · {formatDate(appointment.start, 'h:mm A')} – {formatDate(appointment.end, 'h:mm A')}
+                        </Text>
+                        {/* Duration sits opposite the time, on the same line */}
+                        <Text style={{ fontSize: 13, fontWeight: '700', color: c.textMuted }}>
+                          {visitDurationLabel(appointment.start, appointment.end)}
+                        </Text>
+                      </View>
+                      {/* Visits of this job + History right after it: the history lists exactly those visits */}
+                      <Text style={{ fontSize: 12, fontWeight: '600', color: c.textMuted }}>
+                        {visitsCountLabel(appointment.job.appointments?.length)}History ›
+                      </Text>
+                    </View>
                   </Pressable>
-                )}
+
+                  {/* Actions about the time: move this visit / book a new one from it */}
+                  <View style={styles.visitActions}>
+                    <Pressable
+                      onPress={handleOpenEditTimeModal}
+                      style={({ pressed }) => [styles.visitActionBtn, { backgroundColor: c.primaryMuted }, pressed && { opacity: 0.7 }]}
+                    >
+                      <SymbolView name={{ ios: 'calendar.badge.clock', android: 'edit_calendar', web: 'edit_calendar' }} size={15} tintColor={c.primary} />
+                      <Text style={[styles.visitActionText, { color: c.primary }]}>Reschedule</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => setCopyModalVisible(true)}
+                      style={({ pressed }) => [styles.visitActionBtn, { backgroundColor: c.primaryMuted }, pressed && { opacity: 0.7 }]}
+                    >
+                      <SymbolView name={{ ios: 'calendar.badge.plus', android: 'calendar_add_on', web: 'calendar_add_on' }} size={15} tintColor={c.primary} />
+                      <Text style={[styles.visitActionText, { color: c.primary }]}>New visit</Text>
+                    </Pressable>
+                  </View>
+                </View>
 
                 {/* ═══ TIMER BANNER ══════════════════════════════════════════════════════ */}
                 {companySettings?.timerEnabled === 'true' && (
@@ -855,6 +878,7 @@ export default function AppointmentDetailsScreen() {
             style={({ pressed }) => [
               styles.actionBtn,
               {
+                flex: 2, // the main action of the screen gets the most room
                 // Solid button: the border just matches the fill
                 backgroundColor: appointment.status === 2 ? c.inputBg : c.primary,
                 borderColor: appointment.status === 2 ? c.inputBg : c.primary,
@@ -899,23 +923,6 @@ export default function AppointmentDetailsScreen() {
               )}
             </Pressable>
           )}
-
-          {/* Copy Button */}
-          <Pressable
-            onPress={() => setCopyModalVisible(true)}
-            style={({ pressed }) => [
-              styles.actionBtn,
-              { backgroundColor: c.bg, borderColor: c.cardBorder },
-              pressed && { transform: [{ scale: 0.96 }] },
-            ]}
-          >
-            <SymbolView
-              name={{ ios: 'doc.on.doc.fill', android: 'content_copy', web: 'content_copy' }}
-              size={14}
-              tintColor={c.primary}
-            />
-            <Text style={[styles.actionBtnText, { color: c.primary }]}>Copy</Text>
-          </Pressable>
 
           {/* Pay Button */}
           <Pressable

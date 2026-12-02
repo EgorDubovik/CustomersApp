@@ -135,17 +135,47 @@ export const styles = StyleSheet.create({
     color: '#ffffff',
     marginTop: 4,
   },
-  addressRow: {
+  visitCard: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  visitRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    marginHorizontal: 16,
-    marginTop: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingVertical: 10,
+    paddingVertical: 11,
     paddingLeft: 14,
     paddingRight: 10,
+  },
+  visitDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginHorizontal: 14,
+  },
+  visitTimeText: {
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  visitActions: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingBottom: 12,
+  },
+  visitActionBtn: {
+    flex: 1,
+    height: 40,
+    borderRadius: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+  },
+  visitActionText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
   addressText: {
     fontSize: 15,
@@ -159,26 +189,9 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroTimeRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 8,
-    flexWrap: 'wrap',
-  },
-  heroTimePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  heroTimeText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.9)',
-  },
+
+
+
 
   // ─── Action Row ───────────────────────────────────────────────────
   actionRow: {
