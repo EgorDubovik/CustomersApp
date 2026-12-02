@@ -68,19 +68,10 @@ export function HeaderIconButton({
 }
 
 /** Dashed "Add …" button used at the bottom of list sections. */
-export function AddRowButton({ label, onPress, isDark, c }: { label: string; onPress: () => void; isDark: boolean; c: Palette }) {
+/** Quiet text button ("+ Add …") under a list — no border or fill so it doesn't compete with the content. */
+export function AddRowButton({ label, onPress, c }: { label: string; onPress: () => void; isDark?: boolean; c: Palette }) {
   return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.addServiceBtn,
-        {
-          borderColor: isDark ? 'rgba(129, 140, 248, 0.35)' : 'rgba(99, 102, 241, 0.3)',
-          backgroundColor: isDark ? 'rgba(129, 140, 248, 0.12)' : 'rgba(99, 102, 241, 0.08)',
-          opacity: pressed ? 0.7 : 1,
-        },
-      ]}
-    >
+    <Pressable onPress={onPress} hitSlop={6} style={({ pressed }) => [styles.addServiceBtn, { opacity: pressed ? 0.5 : 1 }]}>
       <SymbolView name={{ ios: 'plus.circle.fill', android: 'add_circle', web: 'add' }} size={14} tintColor={c.primary} />
       <Text style={{ fontSize: 13, fontWeight: '600', color: c.primary }}>{label}</Text>
     </Pressable>

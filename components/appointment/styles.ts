@@ -6,6 +6,7 @@ export const palette = {
   light: {
     bg: '#F0F2F5',
     card: 'rgba(255,255,255,0.92)',
+    actionBar: '#FFFFFF', // solid, a step brighter than cards
     cardBorder: 'rgba(0,0,0,0.06)',
     primary: '#6366F1',
     primaryMuted: 'rgba(99,102,241,0.12)',
@@ -34,6 +35,7 @@ export const palette = {
   dark: {
     bg: '#0F172A',
     card: 'rgba(30,41,59,0.85)',
+    actionBar: '#2A3A52', // solid, a step brighter than cards
     cardBorder: 'rgba(255,255,255,0.06)',
     primary: '#818CF8',
     primaryMuted: 'rgba(129,140,248,0.15)',
@@ -133,35 +135,27 @@ export const styles = StyleSheet.create({
     color: '#ffffff',
     marginTop: 4,
   },
-  heroAddressRow: {
+  addressRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    marginTop: 8,
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    marginHorizontal: 16,
+    marginTop: 12,
     borderRadius: 12,
+    borderWidth: 1,
     paddingVertical: 10,
-    paddingHorizontal: 12,
+    paddingLeft: 14,
+    paddingRight: 10,
   },
-  heroAddressIconWrap: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroAddressText: {
+  addressText: {
     fontSize: 15,
     fontWeight: '600',
-    color: '#ffffff',
     flex: 1,
   },
-  heroCopyBtn: {
+  addressCopyBtn: {
     width: 32,
     height: 32,
     borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.2)',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -192,6 +186,18 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     gap: 8,
+  },
+  bottomActionBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderTopWidth: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 14,
+    elevation: 16,
   },
   actionBtn: {
     flex: 1,
@@ -508,14 +514,15 @@ export const styles = StyleSheet.create({
   quickPayRow: {
     flexDirection: 'row',
     gap: 8,
-    justifyContent: 'center',
     marginBottom: 20,
   },
   quickPayChip: {
-    borderWidth: 1.5,
-    borderRadius: 10,
-    paddingVertical: 8,
-    paddingHorizontal: 14,
+    flex: 1,
+    height: 44,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
   },
   methodSelector: {
     flexDirection: 'row',
@@ -570,11 +577,8 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    marginTop: 8,
+    paddingVertical: 8,
+    marginTop: 4,
   },
   formLabel: {
     fontSize: 13,

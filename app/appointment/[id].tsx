@@ -44,6 +44,7 @@ import TimerHistoryModal from '@/components/appointment/TimerHistoryModal';
 import { palette, styles } from '@/components/appointment/styles';
 import { AppointmentTabKey, IAppointmentDetails, IService } from '@/components/appointment/types';
 import { buildStaticMapUrl } from '@/components/appointment/staticMap';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function AppointmentDetailsScreen() {
   const { id } = useLocalSearchParams();
@@ -104,6 +105,8 @@ export default function AppointmentDetailsScreen() {
   // the whole content down by up to half a screen; the map layer follows at half speed so
   // the visible window grows symmetrically around the address pin.
   const [heroHeight, setHeroHeight] = useState(0);
+  const [actionBarHeight, setActionBarHeight] = useState(0);
+  const insets = useSafeAreaInsets();
   const [heroMapLoaded, setHeroMapLoaded] = useState(false);
   const maxPull = screenHeight / 2;
   const mapHeight = heroHeight + maxPull;
@@ -638,53 +641,6 @@ export default function AppointmentDetailsScreen() {
                   {/* Customer Name */}
                   <Text style={styles.heroCustomerName}>{customerName}</Text>
 
-                  {/* Address — tap opens maps, copy button copies to clipboard */}
-                  {appointment.job.address?.full && (
-                    <Pressable
-                      onPress={() => {
-                        const address = encodeURIComponent(appointment.job.address!.full);
-                        let url = '';
-                        if (navigationMap === 'google') {
-                          url = `https://www.google.com/maps/dir/?api=1&destination=${address}`;
-                        } else {
-                          url = Platform.select({
-                            ios: `maps://app?daddr=${address}`,
-                            android: `google.navigation:q=${address}`,
-                            default: `https://www.google.com/maps/dir/?api=1&destination=${address}`,
-                          }) || '';
-                        }
-                        Linking.openURL(url);
-                      }}
-                      style={({ pressed }) => [styles.heroAddressRow, pressed && { opacity: 0.75 }]}
-                    >
-                      <View style={styles.heroAddressIconWrap}>
-                        <SymbolView
-                          name={{ ios: 'mappin.and.ellipse', android: 'location_on', web: 'location_on' }}
-                          size={16}
-                          tintColor="#ffffff"
-                        />
-                      </View>
-                      <Text style={styles.heroAddressText} numberOfLines={2}>
-                        {appointment.job.address.full}
-                      </Text>
-                      <Pressable
-                        onPress={(e) => {
-                          e.stopPropagation();
-                          Clipboard.setStringAsync(appointment.job.address!.full);
-                          showToast({ message: 'Address copied to clipboard', type: 'success' });
-                        }}
-                        style={({ pressed }) => [styles.heroCopyBtn, pressed && { backgroundColor: 'rgba(255,255,255,0.35)' }]}
-                        hitSlop={6}
-                      >
-                        <SymbolView
-                          name={{ ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' }}
-                          size={14}
-                          tintColor="#ffffff"
-                        />
-                      </Pressable>
-                    </Pressable>
-                  )}
-
                   {/* Date & Time */}
                   <View style={styles.heroTimeRow}>
                     <Pressable
@@ -732,98 +688,50 @@ export default function AppointmentDetailsScreen() {
                 </View>
               </Animated.View>
 
-              <View style={{ backgroundColor: c.bg }}>
-                {/* ═══ ACTION BUTTONS ═══════════════════════════════════════════════════ */}
-                <Animated.View entering={FadeInDown.duration(500).delay(100)} style={styles.actionRow}>
-                  {/* Status Action Button */}
+              <View style={{ backgroundColor: c.bg, paddingBottom: 12 }}>
+                {/* Address (below the map) — tap opens maps, copy button copies to clipboard */}
+                {appointment.job.address?.full && (
                   <Pressable
-                    onPress={handleStatusPress}
-                    disabled={statusLoading}
-                    style={({ pressed }) => [
-                      styles.actionBtn,
-                      {
-                        backgroundColor: appointment.status === 2 ? c.inputBg : c.primaryMuted,
-                        borderColor: appointment.status === 2 ? c.divider : c.primary,
-                      },
-                      pressed && { transform: [{ scale: 0.96 }] },
-                    ]}
+                    onPress={() => {
+                      const address = encodeURIComponent(appointment.job.address!.full);
+                      let url = '';
+                      if (navigationMap === 'google') {
+                        url = `https://www.google.com/maps/dir/?api=1&destination=${address}`;
+                      } else {
+                        url = Platform.select({
+                          ios: `maps://app?daddr=${address}`,
+                          android: `google.navigation:q=${address}`,
+                          default: `https://www.google.com/maps/dir/?api=1&destination=${address}`,
+                        }) || '';
+                      }
+                      Linking.openURL(url);
+                    }}
+                    style={({ pressed }) => [styles.addressRow, { backgroundColor: c.card, borderColor: c.cardBorder }, pressed && { opacity: 0.75 }]}
                   >
-                    {statusLoading ? (
-                      <ActivityIndicator size="small" color={appointment.status === 2 ? c.textMuted : c.primary} />
-                    ) : (
-                      <>
-                        <SymbolView name={currentStatus.icon} size={16} tintColor={appointment.status === 2 ? c.textMuted : c.primary} />
-                        <Text style={[styles.actionBtnText, { color: appointment.status === 2 ? c.textMuted : c.primary }]}>
-                          {currentStatus.action}
-                        </Text>
-                      </>
-                    )}
-                  </Pressable>
-
-                  {/* Timer Button (only when active) */}
-                  {appointment.status === 1 && companySettings?.timerEnabled === 'true' && (
+                    <Text style={[styles.addressText, { color: c.text }]} numberOfLines={2}>
+                      {appointment.job.address.full}
+                    </Text>
                     <Pressable
-                      onPress={handleToggleTimer}
-                      disabled={timerLoading}
-                      style={({ pressed }) => [
-                        styles.actionBtnCircle,
-                        {
-                          backgroundColor: isTimerRunning ? c.dangerMuted : c.successMuted,
-                          borderColor: isTimerRunning ? c.danger : c.success,
-                        },
-                        pressed && { transform: [{ scale: 0.92 }] },
-                      ]}
+                      onPress={(e) => {
+                        e.stopPropagation();
+                        Clipboard.setStringAsync(appointment.job.address!.full);
+                        showToast({ message: 'Address copied to clipboard', type: 'success' });
+                      }}
+                      style={({ pressed }) => [styles.addressCopyBtn, { backgroundColor: c.primaryMuted }, pressed && { opacity: 0.6 }]}
+                      hitSlop={6}
                     >
-                      {timerLoading ? (
-                        <ActivityIndicator size="small" color={isTimerRunning ? c.danger : c.success} />
-                      ) : (
-                        <SymbolView
-                          name={isTimerRunning ? { ios: 'pause.fill', android: 'pause', web: 'pause' } : { ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' }}
-                          size={18}
-                          tintColor={isTimerRunning ? c.danger : c.success}
-                        />
-                      )}
+                      <SymbolView
+                        name={{ ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' }}
+                        size={14}
+                        tintColor={c.primary}
+                      />
                     </Pressable>
-                  )}
-
-                  {/* Copy Button */}
-                  <Pressable
-                    onPress={() => setCopyModalVisible(true)}
-                    style={({ pressed }) => [
-                      styles.actionBtn,
-                      { backgroundColor: c.card, borderColor: c.cardBorder },
-                      pressed && { transform: [{ scale: 0.96 }] },
-                    ]}
-                  >
-                    <SymbolView
-                      name={{ ios: 'doc.on.doc.fill', android: 'content_copy', web: 'content_copy' }}
-                      size={14}
-                      tintColor={c.primary}
-                    />
-                    <Text style={[styles.actionBtnText, { color: c.primary }]}>Copy</Text>
                   </Pressable>
-
-                  {/* Pay Button */}
-                  <Pressable
-                    onPress={() => setPayModalVisible(true)}
-                    style={({ pressed }) => [
-                      styles.actionBtn,
-                      { backgroundColor: c.success, borderColor: c.success },
-                      pressed && { transform: [{ scale: 0.96 }] },
-                    ]}
-                  >
-                    <SymbolView
-                      name={{ ios: 'creditcard.fill', android: 'credit_card', web: 'credit_card' }}
-                      size={14}
-                      tintColor="#ffffff"
-                    />
-                    <Text style={[styles.actionBtnText, { color: '#ffffff' }]}>Pay</Text>
-                  </Pressable>
-                </Animated.View>
+                )}
 
                 {/* ═══ TIMER BANNER ══════════════════════════════════════════════════════ */}
                 {companySettings?.timerEnabled === 'true' && (
-                  <Animated.View entering={FadeInDown.duration(500).delay(200)} style={{ paddingHorizontal: 16 }}>
+                  <Animated.View entering={FadeInDown.duration(500).delay(200)} style={{ paddingHorizontal: 16, marginTop: 12 }}>
                     <Pressable
                       onPress={() => setHistoryModalVisible(true)}
                       style={({ pressed }) => [
@@ -929,10 +837,104 @@ export default function AppointmentDetailsScreen() {
             </ScrollView>
 
             {/* Opaque filler: covers the fixed gradient layer below short pages and at the very end of long ones */}
-            <View style={{ flexGrow: 1, minHeight: 40, backgroundColor: c.bg }} />
+            <View style={{ flexGrow: 1, minHeight: 40 + actionBarHeight, backgroundColor: c.bg }} />
           </Animated.ScrollView>
         </Animated.View>
       </GestureDetector>
+
+      <View
+        style={[styles.bottomActionBar, { backgroundColor: c.actionBar, borderTopColor: c.cardBorder, paddingBottom: Math.max(insets.bottom, 12) }]}
+        onLayout={(e) => setActionBarHeight(Math.round(e.nativeEvent.layout.height))}
+      >
+        {/* ═══ ACTION BUTTONS (fixed bottom bar) ═══════════════════════════════════ */}
+        <Animated.View entering={FadeInDown.duration(500).delay(100)} style={styles.actionRow}>
+          {/* Status Action Button */}
+          <Pressable
+            onPress={handleStatusPress}
+            disabled={statusLoading}
+            style={({ pressed }) => [
+              styles.actionBtn,
+              {
+                // Solid button: the border just matches the fill
+                backgroundColor: appointment.status === 2 ? c.inputBg : c.primary,
+                borderColor: appointment.status === 2 ? c.inputBg : c.primary,
+              },
+              pressed && { transform: [{ scale: 0.96 }] },
+            ]}
+          >
+            {statusLoading ? (
+              <ActivityIndicator size="small" color={appointment.status === 2 ? c.text : '#ffffff'} />
+            ) : (
+              <>
+                <SymbolView name={currentStatus.icon} size={16} tintColor={appointment.status === 2 ? c.text : '#ffffff'} />
+                <Text style={[styles.actionBtnText, { color: appointment.status === 2 ? c.text : '#ffffff' }]}>
+                  {currentStatus.action}
+                </Text>
+              </>
+            )}
+          </Pressable>
+
+          {/* Timer Button (only when active) */}
+          {appointment.status === 1 && companySettings?.timerEnabled === 'true' && (
+            <Pressable
+              onPress={handleToggleTimer}
+              disabled={timerLoading}
+              style={({ pressed }) => [
+                styles.actionBtnCircle,
+                {
+                  backgroundColor: isTimerRunning ? c.dangerMuted : c.successMuted,
+                  borderColor: isTimerRunning ? c.danger : c.success,
+                },
+                pressed && { transform: [{ scale: 0.92 }] },
+              ]}
+            >
+              {timerLoading ? (
+                <ActivityIndicator size="small" color={isTimerRunning ? c.danger : c.success} />
+              ) : (
+                <SymbolView
+                  name={isTimerRunning ? { ios: 'pause.fill', android: 'pause', web: 'pause' } : { ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' }}
+                  size={18}
+                  tintColor={isTimerRunning ? c.danger : c.success}
+                />
+              )}
+            </Pressable>
+          )}
+
+          {/* Copy Button */}
+          <Pressable
+            onPress={() => setCopyModalVisible(true)}
+            style={({ pressed }) => [
+              styles.actionBtn,
+              { backgroundColor: c.bg, borderColor: c.cardBorder },
+              pressed && { transform: [{ scale: 0.96 }] },
+            ]}
+          >
+            <SymbolView
+              name={{ ios: 'doc.on.doc.fill', android: 'content_copy', web: 'content_copy' }}
+              size={14}
+              tintColor={c.primary}
+            />
+            <Text style={[styles.actionBtnText, { color: c.primary }]}>Copy</Text>
+          </Pressable>
+
+          {/* Pay Button */}
+          <Pressable
+            onPress={() => setPayModalVisible(true)}
+            style={({ pressed }) => [
+              styles.actionBtn,
+              { backgroundColor: c.success, borderColor: c.success },
+              pressed && { transform: [{ scale: 0.96 }] },
+            ]}
+          >
+            <SymbolView
+              name={{ ios: 'creditcard.fill', android: 'credit_card', web: 'credit_card' }}
+              size={14}
+              tintColor="#ffffff"
+            />
+            <Text style={[styles.actionBtnText, { color: '#ffffff' }]}>Pay</Text>
+          </Pressable>
+        </Animated.View>
+      </View>
 
       {/* ═══ MODAL COMPONENTS ══════════════════════════════════════════════════ */}
 

@@ -1,5 +1,5 @@
 import React, { memo } from 'react';
-import { Image, Pressable, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { callsPalette } from '@/components/calls/styles';
 import { PersonAvatar } from './ChatAvatar';
@@ -155,6 +155,8 @@ function UserMessage({ message, conversation, myUserId, name, startsRun, highlig
                     paddingHorizontal: hasMedia ? 4 : 12,
                     paddingVertical: hasMedia ? 4 : 8,
                     backgroundColor: mine ? c.bubbleOut : c.bubbleIn,
+                    borderWidth: mine ? 0 : StyleSheet.hairlineWidth,
+                    borderColor: c.bubbleInBorder,
                     opacity: failed ? 0.7 : 1,
                     gap: 4,
                   }}

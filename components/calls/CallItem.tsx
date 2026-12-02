@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { formatDate } from '@/components/scheduler/utils/TimeHelper';
 import AudioPlayer from './AudioPlayer';
@@ -98,7 +98,7 @@ export default function CallItem({ call, isDark, onCommentsChange, onShowTranscr
     });
 
   const bubble = () => (
-    <View style={[styles.bubble, isOutgoing ? styles.bubbleOut : styles.bubbleIn, { backgroundColor: bubbleBg, maxWidth: '100%', gap: 8 }]}>
+    <View style={[styles.bubble, isOutgoing ? styles.bubbleOut : styles.bubbleIn, { backgroundColor: bubbleBg, maxWidth: '100%', gap: 8 }, !isOutgoing && { borderWidth: StyleSheet.hairlineWidth, borderColor: c.bubbleInBorder }]}>
       {isMissed && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <SymbolView name={{ ios: 'phone.down.fill', android: 'phone_missed', web: 'phone_missed' }} size={18} tintColor={isOutgoing ? '#FECACA' : c.danger} />

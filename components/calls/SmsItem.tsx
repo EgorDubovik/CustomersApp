@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Image, Modal, Pressable, Text, View } from 'react-native';
+import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import CommentsSheet from './CommentsSheet';
 import HoldableBubble, { type BubbleAction, type HoldableBubbleHandle } from './HoldableBubble';
@@ -65,7 +65,7 @@ export default function SmsItem({ message, isDark, onCommentsChange, focusKey, f
   });
 
   const bubble = (onLongPress: () => void) => (
-    <View style={[styles.smsBubble, isOutbound ? styles.bubbleOut : styles.bubbleIn, { backgroundColor: isOutbound ? c.bubbleOut : c.bubbleIn, maxWidth: '100%' }]}>
+    <View style={[styles.smsBubble, isOutbound ? styles.bubbleOut : styles.bubbleIn, { backgroundColor: isOutbound ? c.bubbleOut : c.bubbleIn, maxWidth: '100%' }, !isOutbound && { borderWidth: StyleSheet.hairlineWidth, borderColor: c.bubbleInBorder }]}>
       {/* Pictures above the text: a caption is read after the photo */}
       {media.length > 0 && (
         <View style={{ gap: 4, marginBottom: message.text ? 8 : 0 }}>

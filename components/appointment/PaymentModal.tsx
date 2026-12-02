@@ -248,21 +248,21 @@ export default function PaymentModal({
                   onPress={() => setPayAmount('100')}
                   style={({ pressed }) => [
                     styles.quickPayChip,
-                    { backgroundColor: c.primaryMuted, borderColor: c.primary },
+                    { backgroundColor: c.primaryMuted },
                     pressed && { opacity: 0.8 },
                   ]}
                 >
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: c.primary }}>Deposit $100</Text>
+                  <Text style={{ fontSize: 14, fontWeight: '700', color: c.primary }}>Deposit $100</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => setPayAmount(appointment.job.remainingBalance.toString())}
                   style={({ pressed }) => [
                     styles.quickPayChip,
-                    { backgroundColor: c.successMuted, borderColor: c.success },
+                    { backgroundColor: c.successMuted },
                     pressed && { opacity: 0.8 },
                   ]}
                 >
-                  <Text style={{ fontSize: 12, fontWeight: '700', color: c.success }}>Full Amount</Text>
+                  <Text style={{ fontSize: 14, fontWeight: '700', color: c.success }}>Full Amount</Text>
                 </Pressable>
               </View>
 

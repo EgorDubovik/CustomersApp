@@ -51,7 +51,10 @@ const GRID_GAP = 8;
 const CARD_PADDING = 18;
 const SCREEN_PADDING = 16;
 const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
-const TILE_SIZE = Math.floor((SCREEN_W - SCREEN_PADDING * 2 - CARD_PADDING * 2 - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS);
+// Card border (1px each side) included; the real value comes from the grid's onLayout
+const CARD_BORDER = 1;
+const tileSizeFor = (gridWidth: number) => Math.floor((gridWidth - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS);
+const FALLBACK_TILE_SIZE = tileSizeFor(SCREEN_W - SCREEN_PADDING * 2 - CARD_PADDING * 2 - CARD_BORDER * 2);
 
 // The server shrinks every photo to 1200px wide anyway, so sending a 12MP original over
 // a weak cell signal only makes uploads slow and fragile. 1600px on the long side keeps
@@ -111,6 +114,7 @@ export default function PhotosTab({ appointment, token, isDark, onRefresh }: Pro
   const [localPreviews, setLocalPreviews] = useState<Record<number, string>>({});
   const [deletingId, setDeletingId] = useState(0);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [tileSize, setTileSize] = useState(FALLBACK_TILE_SIZE);
 
   const serverImages = appointment.job.images;
   const images = useMemo(() => {
@@ -337,13 +341,19 @@ export default function PhotosTab({ appointment, token, isDark, onRefresh }: Pro
           </View>
         }
       >
-        <View style={styles.photoGrid}>
+        <View
+          style={styles.photoGrid}
+          onLayout={(e) => {
+            const next = tileSizeFor(e.nativeEvent.layout.width);
+            if (next > 0 && next !== tileSize) setTileSize(next);
+          }}
+        >
           {images.map((img, idx) => (
             <Pressable
               key={img.id}
               onPress={() => setViewerIndex(idx)}
               onLongPress={() => deleteImage(img)}
-              style={({ pressed }) => [styles.photoTile, { width: TILE_SIZE, height: TILE_SIZE }, pressed && { opacity: 0.8 }]}
+              style={({ pressed }) => [styles.photoTile, { width: tileSize, height: tileSize }, pressed && { opacity: 0.8 }]}
             >
               <Image source={{ uri: localPreviews[img.id] || img.path }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
               {deletingId === img.id && (
@@ -355,7 +365,7 @@ export default function PhotosTab({ appointment, token, isDark, onRefresh }: Pro
           ))}
 
           {uploading.map((u) => (
-            <UploadTile key={u.localId} item={u} onFailedPress={() => showFailedUpload(u)} />
+            <UploadTile key={u.localId} item={u} size={tileSize} onFailedPress={() => showFailedUpload(u)} />
           ))}
 
           {/* Add tile — always last so the grid has one obvious "+" affordance */}
@@ -364,8 +374,8 @@ export default function PhotosTab({ appointment, token, isDark, onRefresh }: Pro
             style={({ pressed }) => [
               styles.photoAddTile,
               {
-                width: TILE_SIZE,
-                height: TILE_SIZE,
+                width: tileSize,
+                height: tileSize,
                 borderColor: isDark ? 'rgba(129,140,248,0.4)' : 'rgba(99,102,241,0.35)',
                 backgroundColor: isDark ? 'rgba(129,140,248,0.08)' : 'rgba(99,102,241,0.05)',
               },
@@ -397,7 +407,7 @@ export default function PhotosTab({ appointment, token, isDark, onRefresh }: Pro
 
 // ─── Upload tile ─────────────────────────────────────────────────────────────
 
-function UploadTile({ item, onFailedPress }: { item: UploadingImage; onFailedPress: () => void }) {
+function UploadTile({ item, size, onFailedPress }: { item: UploadingImage; size: number; onFailedPress: () => void }) {
   const failed = item.status === 'failed';
   const label =
     item.status === 'preparing' ? 'Preparing…'
@@ -410,7 +420,7 @@ function UploadTile({ item, onFailedPress }: { item: UploadingImage; onFailedPre
     <Pressable
       onPress={failed ? onFailedPress : undefined}
       disabled={!failed}
-      style={({ pressed }) => [styles.photoTile, { width: TILE_SIZE, height: TILE_SIZE }, pressed && { opacity: 0.8 }]}
+      style={({ pressed }) => [styles.photoTile, { width: size, height: size }, pressed && { opacity: 0.8 }]}
     >
       <Image source={{ uri: item.uri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
       <View style={[styles.photoTileOverlay, failed && { backgroundColor: 'rgba(127,29,29,0.6)' }]}>
