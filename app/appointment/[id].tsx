@@ -87,6 +87,9 @@ export default function AppointmentDetailsScreen() {
   const { reconnectCount } = useSocket();
   const isDark = colorScheme === 'dark';
   const c = isDark ? palette.dark : palette.light;
+  // Top buttons over the hero: in light theme a white circle disappears on the light background,
+  // so there they get a dark translucent circle (white icon stays readable over the map too).
+  const heroBtnBg = isDark ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.35)';
 
   // Base Data States
   const [appointment, setAppointment] = useState<IAppointmentDetails | null>(null);
@@ -941,7 +944,7 @@ export default function AppointmentDetailsScreen() {
       <Animated.View pointerEvents="box-none" style={[styles.heroTopButtons, heroTopButtonsStyle]}>
         <Pressable
           onPress={() => router.back()}
-          style={({ pressed }) => [styles.heroBackBtn, pressed && { opacity: 0.7 }]}
+          style={({ pressed }) => [styles.heroBackBtn, { backgroundColor: heroBtnBg }, pressed && { opacity: 0.7 }]}
           hitSlop={12}
         >
           <SymbolView
@@ -954,7 +957,7 @@ export default function AppointmentDetailsScreen() {
           entity={{ type: 'appointment', id: appointment.id }}
           suggestedUserIds={appointment.techs?.map((t) => t.id) ?? []}
           tint="#ffffff"
-          background="rgba(255,255,255,0.2)"
+          background={heroBtnBg}
         />
       </Animated.View>
 

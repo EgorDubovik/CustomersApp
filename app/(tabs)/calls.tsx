@@ -10,6 +10,7 @@ import { useColorScheme } from '@/components/useColorScheme';
 import { useRefreshControlKey } from '@/hooks/useRefreshControlKey';
 import CallsSettingsModal, { phoneKey } from '@/components/calls/CallsSettingsModal';
 import ConversationItem from '@/components/calls/ConversationItem';
+import { KeypadIcon } from '@/components/calls/KeypadIcon';
 import * as storage from '@/utils/storage';
 import { outboundCallsSupported } from '@/utils/outboundCall';
 import { callsPalette, callsStyles as styles } from '@/components/calls/styles';
@@ -211,10 +212,10 @@ export default function CallsScreen() {
             <Pressable
               onPress={() => router.push('/calls/dialer' as any)}
               hitSlop={8}
-              accessibilityLabel="New call"
+              accessibilityLabel="Keypad"
               style={({ pressed }) => [styles.headerIconBtn, { backgroundColor: '#22C55E' }, pressed && { opacity: 0.6 }]}
             >
-              <SymbolView name={{ ios: 'phone.fill', android: 'call', web: 'call' }} size={18} tintColor="#fff" />
+              <KeypadIcon size={18} color="#fff" />
             </Pressable>
           )}
           {/* Mentions: comments where I was @mentioned or got a reply — badge = unread */}
