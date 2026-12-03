@@ -9,16 +9,20 @@ import { useColorScheme } from '@/components/useColorScheme';
 import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap';
 import { callsPalette, callsStyles as styles } from '@/components/calls/styles';
 import ChatAvatar, { PersonAvatar } from './ChatAvatar';
-import { conversationTitle, entityLabel, listTime } from './helpers';
+import { conversationTitle, directPeer, entityLabel, listTime } from './helpers';
 import { sortConversations } from './reducer';
-import type { ChatEntityRef, ChatMention } from './types';
+import type { ChatConversation, ChatEntityRef, ChatMention } from './types';
 
 const ADMIN = 1;
 const TECHNICIAN = 2;
 const DISPATCHER = 3;
-const RECENT_LIMIT = 6;
+const RECENT_LIMIT = 10;
+const CIRCLE = 56;
 
 type Target = { kind: 'conversation' | 'user'; id: number; label: string };
+
+/** One circle of the share row: a colleague or a chat. */
+type ShareItem = { key: string; target: Target; avatar: React.ReactNode };
 
 interface Props {
   entity: ChatEntityRef;
@@ -32,8 +36,11 @@ interface Props {
 
 /**
  * Chat icon in the appointment / customer header with the number of chats this record
- * was discussed in. Opens a sheet: "Send to chat" and the "Discussed in" list — a tap
- * there opens the chat on the message with the card.
+ * was discussed in. Opens one "share" sheet, like the phone's share sheet:
+ * - Suggested & recent chats, then Colleagues — horizontal rows of circles;
+ * - Discussed in — the chats that already have this record; a tap picks it as well
+ *   (the arrow on the right opens that chat on the message with the card);
+ * - at the bottom, a message field with a send button, as in a chat.
  */
 export default function ChatEntityButton({ entity, suggestedUserIds = [], tint, background }: Props) {
   const router = useRouter();
@@ -44,7 +51,6 @@ export default function ChatEntityButton({ entity, suggestedUserIds = [], tint, 
   const { showToast } = useToast();
 
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<'main' | 'send'>('main');
   const [mentions, setMentions] = useState<ChatMention[] | null>(null);
   const [query, setQuery] = useState('');
   const [target, setTarget] = useState<Target | null>(null);
@@ -65,7 +71,6 @@ export default function ChatEntityButton({ entity, suggestedUserIds = [], tint, 
 
   const close = () => {
     setOpen(false);
-    setMode('main');
     setTarget(null);
     setComment('');
     setQuery('');
@@ -84,10 +89,36 @@ export default function ChatEntityButton({ entity, suggestedUserIds = [], tint, 
 
   const q = query.trim().toLowerCase();
   const matches = (text: string) => !q || text.toLowerCase().includes(q);
-  const recent = sortConversations(state.conversations)
+
+  const personItem = (e: { id: number; name: string; color?: string | null }): ShareItem => ({
+    key: `u-${e.id}`,
+    target: { kind: 'user', id: e.id, label: e.name },
+    avatar: <PersonAvatar name={e.name} color={e.color} size={CIRCLE} />,
+  });
+  const chatItem = (conv: ChatConversation): ShareItem => ({
+    key: `c-${conv.id}`,
+    target: { kind: 'conversation', id: conv.id, label: conversationTitle(conv, myUserId) },
+    avatar: <ChatAvatar conversation={conv} myUserId={myUserId} size={CIRCLE} tint={c.primary} />,
+  });
+
+  // Row 1: suggested people, then recent chats (a direct chat with someone already suggested is skipped)
+  const suggestedIds = new Set(suggested.map((e) => e.id));
+  const recentChats = sortConversations(state.conversations)
+    .filter((conv) => !(conv.type === 'direct' && suggestedIds.has(directPeer(conv, myUserId)?.id ?? -1)))
     .filter((conv) => matches(conversationTitle(conv, myUserId)))
-    .slice(0, q ? 20 : RECENT_LIMIT);
-  const people = colleagues.filter((e) => matches(e.name) && !suggested.includes(e)).sort((a, b) => a.name.localeCompare(b.name));
+    .slice(0, q ? 30 : RECENT_LIMIT);
+  const topRow: ShareItem[] = [...suggested.filter((e) => matches(e.name)).map(personItem), ...recentChats.map(chatItem)];
+
+  // Row 2: everyone else, without people already in row 1 (as a suggestion or a direct chat)
+  const inTopRow = new Set<number>(suggestedIds);
+  recentChats.forEach((conv) => conv.type === 'direct' && inTopRow.add(directPeer(conv, myUserId)?.id ?? -1));
+  const peopleRow = colleagues
+    .filter((e) => !inTopRow.has(e.id) && matches(e.name))
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(personItem);
+
+  const isSelected = (t: Target) => target?.kind === t.kind && target.id === t.id;
+  const toggle = (t: Target) => setTarget(isSelected(t) ? null : t);
 
   const doSend = async () => {
     if (!target || sending) return;
@@ -111,30 +142,37 @@ export default function ChatEntityButton({ entity, suggestedUserIds = [], tint, 
     }
   };
 
-  const option = (key: string, selected: boolean, onPress: () => void, avatar: React.ReactNode, label: string) => (
-    <Pressable
-      key={key}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        paddingHorizontal: 12,
-        paddingVertical: 8,
-        borderRadius: 12,
-        backgroundColor: selected ? c.primaryMuted : pressed ? c.inputBg : 'transparent',
-      })}
-    >
-      {avatar}
-      <Text style={{ flex: 1, fontSize: 15, fontWeight: '600', color: c.text }} numberOfLines={1}>
-        {label}
-      </Text>
-      {selected && <SymbolView name={{ ios: 'checkmark.circle.fill', android: 'check_circle', web: 'check_circle' }} size={20} tintColor={c.primary} />}
-    </Pressable>
+  const caption = (text: string) => (
+    <Text style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.6, color: c.textMuted, marginTop: 18, marginBottom: 10, paddingHorizontal: 16 }}>{text}</Text>
   );
 
-  const caption = (text: string) => <Text style={{ fontSize: 11, fontWeight: '800', letterSpacing: 0.6, color: c.textMuted, marginTop: 14, marginBottom: 4, paddingHorizontal: 12 }}>{text}</Text>;
+  /** Horizontal row of round avatars with the name under them — like the phone's share sheet. */
+  const circleRow = (items: ShareItem[]) => (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingHorizontal: 12, gap: 4 }}>
+      {items.map((it) => {
+        const selected = isSelected(it.target);
+        return (
+          <Pressable key={it.key} onPress={() => toggle(it.target)} style={({ pressed }) => ({ width: 76, alignItems: 'center', gap: 6, opacity: pressed ? 0.6 : 1 })}>
+            <View style={{ padding: 3, borderRadius: CIRCLE, borderWidth: 2, borderColor: selected ? c.primary : 'transparent' }}>
+              {it.avatar}
+              {selected && (
+                <View style={{ position: 'absolute', right: 0, bottom: 0, width: 22, height: 22, borderRadius: 11, backgroundColor: c.primary, borderWidth: 2, borderColor: c.bg, alignItems: 'center', justifyContent: 'center' }}>
+                  <SymbolView name={{ ios: 'checkmark', android: 'check', web: 'check' }} size={11} tintColor="#fff" />
+                </View>
+              )}
+            </View>
+            <Text numberOfLines={2} style={{ fontSize: 12, lineHeight: 15, textAlign: 'center', color: selected ? c.primary : c.text, fontWeight: selected ? '700' : '500' }}>
+              {it.target.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </ScrollView>
+  );
+
+  const discussed = (mentions ?? []).filter((m) => matches(conversationTitle(m.conversation, myUserId)));
   const count = mentions?.length ?? 0;
+  const canSend = !!target && !sending;
 
   return (
     <>
@@ -154,86 +192,115 @@ export default function ChatEntityButton({ entity, suggestedUserIds = [], tint, 
 
       <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
         <View ref={keyboard.ref} style={{ flex: 1, backgroundColor: c.bg, paddingBottom: keyboard.overlap }}>
+          {/* Header */}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, paddingBottom: 8 }}>
-            {mode === 'send' ? (
-              <Pressable onPress={() => setMode('main')} hitSlop={10}>
-                <Text style={{ fontSize: 16, color: c.primary }}>Back</Text>
-              </Pressable>
-            ) : (
-              <View style={{ width: 40 }} />
-            )}
-            <Text style={{ fontSize: 17, fontWeight: '800', color: c.text }}>{mode === 'send' ? 'Send to chat' : entityLabel(entity)}</Text>
-            <Pressable onPress={close} hitSlop={10}>
+            <View style={{ width: 48 }} />
+            <Text style={{ fontSize: 17, fontWeight: '800', color: c.text }}>Send {entityLabel(entity)}</Text>
+            <Pressable onPress={close} hitSlop={10} style={{ width: 48, alignItems: 'flex-end' }}>
               <Text style={{ fontSize: 16, color: c.primary, fontWeight: '600' }}>Close</Text>
             </Pressable>
           </View>
 
-          {mode === 'main' ? (
-            <ScrollView contentContainerStyle={{ padding: 16, paddingTop: 8, gap: 6 }}>
-              <Pressable
-                onPress={() => setMode('send')}
-                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 13, borderRadius: 12, backgroundColor: c.primary, opacity: pressed ? 0.8 : 1 })}
-              >
-                <SymbolView name={{ ios: 'paperplane.fill', android: 'send', web: 'send' }} size={16} tintColor="#fff" />
-                <Text style={{ color: '#fff', fontWeight: '700', fontSize: 16 }}>Send to chat</Text>
-              </Pressable>
+          <View style={[styles.searchInputRow, { backgroundColor: c.card, borderColor: c.cardBorder, marginHorizontal: 16, marginBottom: 2 }]}>
+            <SymbolView name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} size={16} tintColor={c.textMuted} />
+            <TextInput value={query} onChangeText={setQuery} placeholder="Search chats and colleagues" placeholderTextColor={c.textFaint} style={[styles.searchInput, { color: c.text }]} />
+          </View>
 
-              {mentions === null ? (
-                <ActivityIndicator style={{ marginTop: 20 }} color={c.primary} />
-              ) : mentions.length === 0 ? (
-                <Text style={{ color: c.textMuted, textAlign: 'center', marginTop: 20 }}>Not discussed yet. Send it to a colleague to talk about it.</Text>
-              ) : (
-                <>
-                  {caption('DISCUSSED IN')}
-                  {mentions.map((m) =>
-                    option(
-                      `m-${m.conversation.id}`,
-                      false,
-                      () => {
-                        close();
-                        router.push({ pathname: '/chat/[id]', params: { id: String(m.conversation.id), m: String(m.last_message_id) } } as any);
-                      },
-                      <ChatAvatar conversation={m.conversation} myUserId={myUserId} size={36} tint={c.primary} />,
-                      `${conversationTitle(m.conversation, myUserId)}${m.mentions_count > 1 ? `  ×${m.mentions_count}` : ''}  ·  ${listTime(m.last_mentioned_at)}`,
-                    ),
-                  )}
-                </>
-              )}
-            </ScrollView>
-          ) : (
-            <>
-              <View style={[styles.searchInputRow, { backgroundColor: c.card, borderColor: c.cardBorder, marginHorizontal: 16, marginBottom: 4 }]}>
-                <SymbolView name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} size={16} tintColor={c.textMuted} />
-                <TextInput value={query} onChangeText={setQuery} placeholder="Search chats and colleagues" placeholderTextColor={c.textFaint} style={[styles.searchInput, { color: c.text }]} />
-              </View>
-              <ScrollView contentContainerStyle={{ paddingHorizontal: 4, paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
-                {suggested.filter((e) => matches(e.name)).length > 0 && caption('SUGGESTED')}
-                {suggested
-                  .filter((e) => matches(e.name))
-                  .map((e) => option(`s-${e.id}`, target?.kind === 'user' && target.id === e.id, () => setTarget({ kind: 'user', id: e.id, label: e.name }), <PersonAvatar name={e.name} color={e.color} size={36} />, e.name))}
-                {recent.length > 0 && caption('RECENT CHATS')}
-                {recent.map((conv) => {
-                  const label = conversationTitle(conv, myUserId);
-                  return option(`c-${conv.id}`, target?.kind === 'conversation' && target.id === conv.id, () => setTarget({ kind: 'conversation', id: conv.id, label }), <ChatAvatar conversation={conv} myUserId={myUserId} size={36} tint={c.primary} />, label);
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
+            {topRow.length > 0 && (
+              <>
+                {caption('SUGGESTED & RECENT')}
+                {circleRow(topRow)}
+              </>
+            )}
+
+            {peopleRow.length > 0 && (
+              <>
+                {caption('COLLEAGUES')}
+                {circleRow(peopleRow)}
+              </>
+            )}
+
+            {caption('DISCUSSED IN')}
+            {mentions === null ? (
+              <ActivityIndicator style={{ marginTop: 8 }} color={c.primary} />
+            ) : discussed.length === 0 ? (
+              <Text style={{ color: c.textMuted, paddingHorizontal: 16 }}>{q ? 'No matches.' : 'Not discussed yet.'}</Text>
+            ) : (
+              <View style={{ paddingHorizontal: 8 }}>
+                {discussed.map((m) => {
+                  const t: Target = { kind: 'conversation', id: m.conversation.id, label: conversationTitle(m.conversation, myUserId) };
+                  const selected = isSelected(t);
+                  return (
+                    <Pressable
+                      key={`m-${m.conversation.id}`}
+                      onPress={() => toggle(t)}
+                      style={({ pressed }) => ({
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 12,
+                        paddingHorizontal: 8,
+                        paddingVertical: 8,
+                        borderRadius: 12,
+                        backgroundColor: selected ? c.primaryMuted : pressed ? c.inputBg : 'transparent',
+                      })}
+                    >
+                      <ChatAvatar conversation={m.conversation} myUserId={myUserId} size={40} tint={c.primary} />
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={{ fontSize: 15, fontWeight: '600', color: c.text }} numberOfLines={1}>
+                          {t.label}
+                        </Text>
+                        <Text style={{ fontSize: 12, color: c.textMuted }} numberOfLines={1}>
+                          {m.mentions_count > 1 ? `Sent ${m.mentions_count} times · ` : ''}
+                          {listTime(m.last_mentioned_at)}
+                        </Text>
+                      </View>
+                      {selected ? (
+                        <SymbolView name={{ ios: 'checkmark.circle.fill', android: 'check_circle', web: 'check_circle' }} size={22} tintColor={c.primary} />
+                      ) : (
+                        // Open that chat on the message with the card
+                        <Pressable
+                          onPress={() => {
+                            close();
+                            router.push({ pathname: '/chat/[id]', params: { id: String(m.conversation.id), m: String(m.last_message_id) } } as any);
+                          }}
+                          hitSlop={10}
+                          accessibilityLabel="Open chat"
+                          style={({ pressed }) => ({ width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: c.inputBg, opacity: pressed ? 0.6 : 1 })}
+                        >
+                          <SymbolView name={{ ios: 'arrow.up.right', android: 'open_in_new', web: 'open_in_new' }} size={13} tintColor={c.textMuted} />
+                        </Pressable>
+                      )}
+                    </Pressable>
+                  );
                 })}
-                {people.length > 0 && caption('COLLEAGUES')}
-                {people.map((e) => option(`u-${e.id}`, target?.kind === 'user' && target.id === e.id, () => setTarget({ kind: 'user', id: e.id, label: e.name }), <PersonAvatar name={e.name} color={e.color} size={36} />, e.name))}
-              </ScrollView>
-              <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 12, paddingBottom: keyboard.keyboardOpen ? 12 : 28, borderTopWidth: 1, borderTopColor: c.cardBorder, backgroundColor: c.card }}>
-                <TextInput
-                  value={comment}
-                  onChangeText={setComment}
-                  placeholder={target ? `Comment for ${target.label} (optional)` : 'Pick a chat or colleague'}
-                  placeholderTextColor={c.textFaint}
-                  multiline
-                  style={{ flex: 1, maxHeight: 100, fontSize: 15, color: c.text, backgroundColor: c.inputBg, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9 }}
-                />
-                <Pressable onPress={doSend} disabled={!target || sending} style={{ height: 40, paddingHorizontal: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: target ? c.primary : c.inputBg }}>
-                  {sending ? <ActivityIndicator color="#fff" /> : <Text style={{ fontWeight: '700', color: target ? '#fff' : c.textFaint }}>Send</Text>}
-                </Pressable>
               </View>
-            </>
-          )}
+            )}
+          </ScrollView>
+
+          {/* Composer: the message goes together with the card */}
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 12, paddingBottom: keyboard.keyboardOpen ? 12 : 28, borderTopWidth: 1, borderTopColor: c.cardBorder, backgroundColor: c.card }}>
+            <TextInput
+              value={comment}
+              onChangeText={setComment}
+              placeholder={target ? `Message to ${target.label}` : 'Pick a chat or colleague'}
+              placeholderTextColor={c.textFaint}
+              multiline
+              style={{ flex: 1, minHeight: 40, maxHeight: 110, fontSize: 15, color: c.text, backgroundColor: c.inputBg, borderRadius: 20, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10 }}
+            />
+            <Pressable
+              onPress={doSend}
+              disabled={!canSend}
+              accessibilityLabel="Send"
+              style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: target ? c.primary : c.inputBg, opacity: pressed ? 0.8 : 1 })}
+            >
+              {sending ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <SymbolView name={{ ios: 'arrow.up', android: 'arrow_upward', web: 'arrow_upward' }} size={18} tintColor={target ? '#fff' : c.textFaint} />
+              )}
+            </Pressable>
+          </View>
         </View>
       </Modal>
     </>
