@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useEffect } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { callsPalette } from '@/components/calls/styles';
@@ -8,7 +8,7 @@ import MessageTicks from './MessageTicks';
 import { isReadByPeer, messagePreview, NameLookup, systemText, timeOfDay } from './helpers';
 import type { ChatAttachment, ChatConversation, ChatMessage } from './types';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { Extrapolation, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, { Easing, Extrapolation, interpolate, interpolateColor, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { linkify } from '@/utils/linkify';
 import HoldableBubble, { type BubbleAction } from '@/components/calls/HoldableBubble';
 import TimeWithDate from '@/components/TimeWithDate';
@@ -16,6 +16,8 @@ import TimeWithDate from '@/components/TimeWithDate';
 /** How far left (px) a message must be swiped to reply to it; past it the bubble moves slower, up to MAX. */
 const REPLY_SWIPE = 60;
 const REPLY_SWIPE_MAX = 90;
+/** How long the highlight takes to fade in — and, the same, to fade out. */
+export const HIGHLIGHT_FADE_MS = 600;
 
 interface Props {
   message: ChatMessage;
@@ -31,6 +33,8 @@ interface Props {
   isDark: boolean;
   /** Swipe the message to the left to reply to it. */
   onReply: (message: ChatMessage) => void;
+  /** Tap on the quote of a reply — scroll to the quoted message. */
+  onQuotePress?: (messageId: number) => void;
   onOpenPhoto: (photos: ChatAttachment[], index: number) => void;
   onRetry: (message: ChatMessage) => void;
   onDiscard: (message: ChatMessage) => void;
@@ -73,7 +77,7 @@ function MessageItem(props: Props) {
   return <UserMessage {...props} />;
 }
 
-function UserMessage({ message, conversation, myUserId, name, startsRun, highlighted, c, getActions, isDark, onReply, onOpenPhoto, onRetry, onDiscard }: Props) {
+function UserMessage({ message, conversation, myUserId, name, startsRun, highlighted, c, getActions, isDark, onReply, onQuotePress, onOpenPhoto, onRetry, onDiscard }: Props) {
 
   const mine = message.sender_id === myUserId;
   const isGroup = conversation.type === 'group';
@@ -107,7 +111,16 @@ function UserMessage({ message, conversation, myUserId, name, startsRun, highlig
       passed.value = false;
       dragX.value = withSpring(0, { damping: 18, stiffness: 240, mass: 0.6 });
     });
-  const rowStyle = useAnimatedStyle(() => ({ transform: [{ translateX: dragX.value }] }));
+  // Highlight (jump from a reply's quote or a link): fades in slowly, then out at the same pace
+  const glow = useSharedValue(highlighted ? 1 : 0);
+  useEffect(() => {
+    glow.value = withTiming(highlighted ? 1 : 0, { duration: HIGHLIGHT_FADE_MS, easing: Easing.inOut(Easing.quad) });
+  }, [highlighted]);
+  const glowColor = c.warning + '40';
+  const rowStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: dragX.value }],
+    backgroundColor: interpolateColor(glow.value, [0, 1], ['transparent', glowColor]),
+  }));
   const iconStyle = useAnimatedStyle(() => ({
     opacity: interpolate(-dragX.value, [12, REPLY_SWIPE], [0, 1], Extrapolation.CLAMP),
     transform: [{ scale: interpolate(-dragX.value, [12, REPLY_SWIPE], [0.5, 1], Extrapolation.CLAMP) }],
@@ -130,9 +143,11 @@ function UserMessage({ message, conversation, myUserId, name, startsRun, highlig
               alignItems: 'flex-end',
               gap: 6,
               justifyContent: mine ? 'flex-end' : 'flex-start',
-              marginTop: startsRun ? 10 : 2,
-              borderRadius: 10,
-              backgroundColor: highlighted ? c.warning + '33' : 'transparent',
+              // Padding (not just margin) so neighbouring messages breathe and the highlight has room around the bubble
+              marginTop: startsRun ? 6 : 0,
+              paddingVertical: 3,
+              paddingHorizontal: 4,
+              borderRadius: 12,
             },
           ]}
         >
@@ -162,12 +177,26 @@ function UserMessage({ message, conversation, myUserId, name, startsRun, highlig
                   }}
                 >
                   {message.reply_to && (
-                    <View style={{ borderLeftWidth: 2, borderLeftColor: mine ? 'rgba(255,255,255,0.7)' : c.primary, paddingLeft: 8, paddingVertical: 2, margin: hasMedia ? 6 : 0, marginBottom: 2 }}>
+                    <Pressable
+                      onPress={() => message.reply_to && onQuotePress?.(message.reply_to.id)}
+                      onLongPress={onLongPress}
+                      accessibilityRole="button"
+                      accessibilityLabel="Go to the original message"
+                      style={({ pressed }) => ({
+                        borderLeftWidth: 2,
+                        borderLeftColor: mine ? 'rgba(255,255,255,0.7)' : c.primary,
+                        paddingLeft: 8,
+                        paddingVertical: 2,
+                        margin: hasMedia ? 6 : 0,
+                        marginBottom: 2,
+                        opacity: pressed ? 0.6 : 1,
+                      })}
+                    >
                       <Text style={{ fontSize: 12, fontWeight: '700', color: fg }}>{name(message.reply_to.sender_id)}</Text>
                       <Text style={{ fontSize: 12, color: fg, opacity: 0.8 }} numberOfLines={2}>
                         {messagePreview(message.reply_to, name)}
                       </Text>
-                    </View>
+                    </Pressable>
                   )}
                   {message.deleted ? (
                     <Text style={{ fontSize: 14, fontStyle: 'italic', color: fg, opacity: 0.7 }}>Message deleted</Text>

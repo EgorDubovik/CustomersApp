@@ -10,7 +10,7 @@ import { useColorScheme } from '@/components/useColorScheme';
 import ChatAvatar from '@/components/chat/ChatAvatar';
 import ChatComposer from '@/components/chat/ChatComposer';
 import ChatHeader from '@/components/chat/ChatHeader';
-import MessageItem from '@/components/chat/MessageItem';
+import MessageItem, { HIGHLIGHT_FADE_MS } from '@/components/chat/MessageItem';
 import PhotoViewer from '@/components/chat/PhotoViewer';
 import { conversationTitle, dayLabel, directPeer, isSameDay, makeNameLookup, startsNewRun } from '@/components/chat/helpers';
 import { TYPING_VISIBLE_MS } from '@/components/chat/reducer';
@@ -21,6 +21,8 @@ import type { BubbleAction } from '@/components/calls/HoldableBubble';
 /** How many older pages we pull looking for a linked message (`?m=`). */
 const JUMP_MAX_PAGES = 5;
 const HIGHLIGHT_MS = 2500;
+/** A tap on a reply's quote: the highlight fades in and, once full, right away fades out. */
+const REPLY_HIGHLIGHT_MS = HIGHLIGHT_FADE_MS;
 
 /** Who is typing right now; re-renders every second while somebody is, to drop stale marks. */
 function useTypingUsers(typing: Record<number, number> | undefined): number[] {
@@ -88,24 +90,47 @@ export default function ChatThreadScreen() {
   // Newest first — the list is inverted so the latest message sits at the bottom
   const items = useMemo(() => (thread?.items ?? []).slice().reverse(), [thread?.items]);
 
-  // ─── Jump to a linked message (from "Discussed in") ─────────────────────────
+  // ─── Jump to a message: a linked one (from "Discussed in") or the one a reply quotes ───
+  // Scrolls it to the middle of the screen (loading older pages if it isn't loaded yet)
+  // and briefly highlights it.
+  const [jumpTarget, setJumpTarget] = useState<{ id: number; delay: number; highlightMs: number } | null>(
+    jumpTo ? { id: jumpTo, delay: 250, highlightMs: HIGHLIGHT_MS } : null,
+  );
   const jumpPages = useRef(0);
-  const jumped = useRef(false);
+  const highlightTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  useEffect(() => () => highlightTimers.current.forEach(clearTimeout), []);
+
+  const jumpToReply = useCallback((messageId: number) => {
+    jumpPages.current = 0;
+    setJumpTarget({ id: messageId, delay: 0, highlightMs: REPLY_HIGHLIGHT_MS });
+  }, []);
+
   useEffect(() => {
-    if (!jumpTo || jumped.current || thread?.status !== 'success') return;
-    const index = items.findIndex((m) => m.id === jumpTo);
+    if (!jumpTarget || thread?.status !== 'success') return;
+    const index = items.findIndex((m) => m.id === jumpTarget.id);
     if (index === -1) {
-      if (thread.hasMore && !thread.loadingOlder && jumpPages.current < JUMP_MAX_PAGES) {
-        jumpPages.current += 1;
-        void loadMessages(conversationId, true);
+      if (thread.hasMore && jumpPages.current < JUMP_MAX_PAGES) {
+        if (!thread.loadingOlder) {
+          jumpPages.current += 1;
+          void loadMessages(conversationId, true);
+        }
+      } else {
+        setJumpTarget(null);
+        showToast({ message: 'The original message is too far back', type: 'info' });
       }
       return;
     }
-    jumped.current = true;
-    setHighlightId(jumpTo);
-    setTimeout(() => listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true }), 250);
-    setTimeout(() => setHighlightId(null), HIGHLIGHT_MS);
-  }, [jumpTo, items, thread?.status, thread?.hasMore, thread?.loadingOlder]);
+    setJumpTarget(null);
+    highlightTimers.current.forEach(clearTimeout);
+    setHighlightId(null);
+    const { delay, highlightMs } = jumpTarget;
+    highlightTimers.current = [
+      setTimeout(() => listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true }), delay),
+      // Light it up once the scroll has (mostly) arrived, so the flash is actually seen
+      setTimeout(() => setHighlightId(jumpTarget.id), delay + 300),
+      setTimeout(() => setHighlightId(null), delay + 300 + highlightMs),
+    ];
+  }, [jumpTarget, items, thread?.status, thread?.hasMore, thread?.loadingOlder]);
 
   // ─── Actions ───────────────────────────────────────────────────────────────
   const confirmDelete = (message: ChatMessage) => {
@@ -208,6 +233,7 @@ export default function ChatThreadScreen() {
           getActions={getActions}
           isDark={isDark}
           onReply={setReplyTo}
+          onQuotePress={jumpToReply}
           onOpenPhoto={onOpenPhoto}
           onRetry={onRetry}
           onDiscard={onDiscard}
