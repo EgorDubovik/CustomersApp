@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import CommentsSheet from './CommentsSheet';
 import HoldableBubble, { type BubbleAction, type HoldableBubbleHandle } from './HoldableBubble';
@@ -10,6 +10,7 @@ import { callsPalette, callsStyles as styles } from './styles';
 import { ICallComment, ISmsMessage } from './types';
 import { linkify } from '@/utils/linkify';
 import TimeWithDate from '@/components/TimeWithDate';
+import PhotoViewer from '@/components/chat/PhotoViewer';
 
 // The whole road to the customer — each step is confirmed by a carrier webhook
 const STATUS_LABEL: Record<ISmsMessage['status'], string> = {
@@ -34,7 +35,9 @@ export default function SmsItem({ message, isDark, onCommentsChange, focusKey, f
   const isOutbound = message.direction === 'outbound';
   const status = isOutbound ? STATUS_LABEL[message.status] ?? '' : '';
   const media = message.media ?? [];
-  const [viewing, setViewing] = useState<string | null>(null);
+  // Full-screen photos, as in the staff chat: zoom, swipe between photos, swipe down / ✕ to close
+  const [viewing, setViewing] = useState<number | null>(null);
+  const photos = useMemo(() => media.map((m, i) => ({ id: i, url: m.url, width: null, height: null })), [media]);
   // Comments sheet: open, and the screen Y it rises from (null → from the bottom)
   const [commentsFrom, setCommentsFrom] = useState<{ y: number | null } | null>(null);
   const bubbleRef = useRef<HoldableBubbleHandle>(null);
@@ -69,8 +72,8 @@ export default function SmsItem({ message, isDark, onCommentsChange, focusKey, f
       {/* Pictures above the text: a caption is read after the photo */}
       {media.length > 0 && (
         <View style={{ gap: 4, marginBottom: message.text ? 8 : 0 }}>
-          {media.map((m) => (
-            <Pressable key={m.url} onPress={() => setViewing(m.url)} onLongPress={onLongPress}>
+          {media.map((m, i) => (
+            <Pressable key={m.url} onPress={() => setViewing(i)} onLongPress={onLongPress}>
               <Image source={{ uri: m.url }} style={{ width: 200, height: 200, borderRadius: 8, backgroundColor: 'rgba(0,0,0,0.1)' }} resizeMode="cover" />
             </Pressable>
           ))}
@@ -105,11 +108,7 @@ export default function SmsItem({ message, isDark, onCommentsChange, focusKey, f
         </View>
       </View>
 
-      <Modal visible={!!viewing} transparent animationType="fade" onRequestClose={() => setViewing(null)}>
-        <Pressable onPress={() => setViewing(null)} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', alignItems: 'center', justifyContent: 'center' }}>
-          {!!viewing && <Image source={{ uri: viewing }} style={{ width: '100%', height: '80%' }} resizeMode="contain" />}
-        </Pressable>
-      </Modal>
+      {photos.length > 0 && <PhotoViewer photos={photos} index={viewing} onClose={() => setViewing(null)} />}
 
       <CommentsSheet
         visible={!!commentsFrom}
