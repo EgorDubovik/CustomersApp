@@ -7,6 +7,7 @@ import {
   PanResponder,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import * as Clipboard from 'expo-clipboard';
 import { SymbolView } from 'expo-symbols';
 import Animated, {
   useSharedValue,
@@ -19,6 +20,8 @@ import Animated, {
 import { INote } from './types';
 import { palette, styles } from './styles';
 import { linkify } from '@/utils/linkify';
+import { useToast } from '@/context/ToastContext';
+import HoldableBubble, { type BubbleAction } from '@/components/calls/HoldableBubble';
 
 // ─── Pulsing Dot Component ────────────────────────────────────────────────────
 export function PulsingDot({ color }: { color: string }) {
@@ -186,16 +189,17 @@ export function SwipeableNote({
   formatDate: any;
   setScrollEnabled: (enabled: boolean) => void;
 }) {
+  const { showToast } = useToast();
   const translateX = useSharedValue(0);
   const isSwiped = useSharedValue(false);
   const maxSwipe = -70;
 
   const panResponder = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_, gestureState) => Math.abs(gestureState.dx) > 8 && Math.abs(gestureState.dx) > Math.abs(gestureState.dy),
       onPanResponderGrant: () => {
-        // Start as true so parent ScrollView can request termination if movement is vertical
+        // Start as false so taps and long-presses on HoldableBubble pass through
       },
       onPanResponderMove: (_, gestureState) => {
         const { dx, dy } = gestureState;
@@ -247,6 +251,31 @@ export function SwipeableNote({
     isSwiped.value = false;
   };
 
+  const actions: BubbleAction[] = [];
+  if (note.text) {
+    actions.push({
+      key: 'copy',
+      label: 'Copy text',
+      icon: { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' },
+      onPress: () => {
+        Clipboard.setStringAsync(note.text);
+        showToast({ message: 'Copied', type: 'success' });
+      },
+    });
+  }
+  if (canDelete) {
+    actions.push({
+      key: 'delete',
+      label: 'Delete',
+      icon: { ios: 'trash', android: 'delete', web: 'delete' },
+      destructive: true,
+      onPress: () => {
+        onDelete(note.id);
+        handleClose();
+      },
+    });
+  }
+
   return (
     <View style={{ width: '100%', alignItems: isSelf ? 'flex-end' : 'flex-start', marginVertical: 4 }}>
       <View style={{ position: 'relative', maxWidth: '85%', minWidth: 120 }}>
@@ -289,26 +318,33 @@ export function SwipeableNote({
           </View>
         )}
 
-        <Animated.View
-          {...(canDelete ? panResponder.panHandlers : {})}
-          style={[
-            animatedStyle,
-            styles.noteContent,
-            isSelf ? styles.noteBubbleSelf : styles.noteBubbleOther,
-            isSelf ? { backgroundColor: isDark ? '#334155' : '#E2E8F0' } : { backgroundColor: c.primary },
-          ]}
-        >
-          <Text style={[styles.noteText, { color: isSelf ? c.text : '#ffffff' }]}>
-            {linkify(note.text)}
-          </Text>
-          <View style={styles.noteMeta}>
-            <Text style={[styles.noteAuthor, { color: isSelf ? c.textMuted : 'rgba(255,255,255,0.7)' }]}>
-              {note.creator?.name || 'Unknown'}
-            </Text>
-            <Text style={[styles.noteDate, { color: isSelf ? c.textMuted : 'rgba(255,255,255,0.7)' }]}>
-              {formatDate(note.created_at, 'MMM DD, hh:mm A')}
-            </Text>
-          </View>
+        <Animated.View {...(canDelete ? panResponder.panHandlers : {})} style={animatedStyle}>
+          <HoldableBubble
+            align={isSelf ? 'right' : 'left'}
+            isDark={isDark}
+            actions={actions}
+            renderBubble={(onLongPress) => (
+              <View
+                style={[
+                  styles.noteContent,
+                  isSelf ? styles.noteBubbleSelf : styles.noteBubbleOther,
+                  isSelf ? { backgroundColor: isDark ? '#334155' : '#E2E8F0' } : { backgroundColor: c.primary },
+                ]}
+              >
+                <Text style={[styles.noteText, { color: isSelf ? c.text : '#ffffff' }]}>
+                  {linkify(note.text, 'n', onLongPress)}
+                </Text>
+                <View style={styles.noteMeta}>
+                  <Text style={[styles.noteAuthor, { color: isSelf ? c.textMuted : 'rgba(255,255,255,0.7)' }]}>
+                    {note.creator?.name || 'Unknown'}
+                  </Text>
+                  <Text style={[styles.noteDate, { color: isSelf ? c.textMuted : 'rgba(255,255,255,0.7)' }]}>
+                    {formatDate(note.created_at, 'MMM DD, hh:mm A')}
+                  </Text>
+                </View>
+              </View>
+            )}
+          />
         </Animated.View>
       </View>
     </View>

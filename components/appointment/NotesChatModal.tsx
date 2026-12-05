@@ -14,6 +14,7 @@ import {
 import { SymbolView } from 'expo-symbols';
 import { API_URL } from '@/constants/Config';
 import { useToast } from '@/context/ToastContext';
+import { BubbleMenuPortalProvider } from '@/components/calls/HoldableBubble';
 import { SwipeableNote } from './AppointmentUI';
 import { IAppointmentDetails, INote } from './types';
 import { palette, styles } from './styles';
@@ -147,7 +148,8 @@ export default function NotesChatModal({
       visible={visible}
       onRequestClose={onClose}
     >
-      <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <BubbleMenuPortalProvider>
+        <View style={{ flex: 1, backgroundColor: c.bg }}>
         {/* Status bar spacer */}
         <View style={{ height: Platform.OS === 'ios' ? 50 : 20 }} />
 
@@ -264,7 +266,8 @@ export default function NotesChatModal({
             </Pressable>
           </View>
         </KeyboardAvoidingView>
-      </View>
+        </View>
+      </BubbleMenuPortalProvider>
     </Modal>
   );
 }

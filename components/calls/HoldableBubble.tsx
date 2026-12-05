@@ -1,4 +1,4 @@
-import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, { createContext, forwardRef, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type StyleProp, type ViewStyle } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
@@ -41,6 +41,38 @@ const GAP = 8;
 
 type Anchor = { x: number; y: number; width: number; height: number };
 
+interface BubbleMenuPortalValue {
+  setOverlay: (node: React.ReactNode) => void;
+  measureOrigin: (cb: (ox: number, oy: number) => void) => void;
+}
+
+const BubbleMenuPortalContext = createContext<BubbleMenuPortalValue | null>(null);
+
+/**
+ * Allows HoldableBubble to render its lifted menu inside an existing <Modal>
+ * (iOS drops a second stacked <Modal> silently).
+ */
+export function BubbleMenuPortalProvider({ children }: { children: React.ReactNode }) {
+  const rootRef = useRef<View>(null);
+  const [overlay, setOverlay] = useState<React.ReactNode>(null);
+
+  const measureOrigin = useCallback((cb: (ox: number, oy: number) => void) => {
+    if (!rootRef.current) return cb(0, 0);
+    rootRef.current.measureInWindow((rx, ry) => cb(rx || 0, ry || 0));
+  }, []);
+
+  const value = useMemo(() => ({ setOverlay, measureOrigin }), [measureOrigin]);
+
+  return (
+    <BubbleMenuPortalContext.Provider value={value}>
+      <View ref={rootRef} collapsable={false} style={{ flex: 1 }}>
+        {children}
+        {overlay}
+      </View>
+    </BubbleMenuPortalContext.Provider>
+  );
+}
+
 /**
  * A bubble (Calls SMS / call, chat message) with its own context menu on a long press:
  * while the finger is held the bubble sinks a little, so it's clear something is about
@@ -48,6 +80,7 @@ type Anchor = { x: number; y: number; width: number; height: number };
  * and a menu card appears under it (or above, when there's no room).
  */
 export default forwardRef<HoldableBubbleHandle, Props>(function HoldableBubble({ renderBubble, actions, align, isDark, style }, handle) {
+  const portal = useContext(BubbleMenuPortalContext);
   const ref = useRef<View>(null);
   useImperativeHandle(handle, () => ({
     measure: (callback) => (ref.current ? ref.current.measureInWindow((_x, y) => callback(y)) : callback(NaN)),
@@ -62,11 +95,43 @@ export default forwardRef<HoldableBubbleHandle, Props>(function HoldableBubble({
       // The bubble is scaled down right now; the copy must have its real size, centred the same way.
       const width = size.current.width || w;
       const height = size.current.height || h;
-      setAnchor({ x: x + (w - width) / 2, y: y + (h - height) / 2, width, height });
+      const ax = x + (w - width) / 2;
+      const ay = y + (h - height) / 2;
+      if (portal) {
+        portal.measureOrigin((ox, oy) => {
+          setAnchor({ x: ax - ox, y: ay - oy, width, height });
+        });
+      } else {
+        setAnchor({ x: ax, y: ay, width, height });
+      }
     });
-  }, [actions.length]);
+  }, [actions.length, portal]);
 
   const pressStyle = useAnimatedStyle(() => ({ transform: [{ scale: pressScale.value }] }));
+
+  useEffect(() => {
+    if (!portal) return;
+    if (!anchor) {
+      portal.setOverlay(null);
+      return;
+    }
+    portal.setOverlay(
+      <BubbleMenu
+        anchor={anchor}
+        align={align}
+        actions={actions}
+        isDark={isDark}
+        bubble={renderBubble(() => {})}
+        useModal={false}
+        onClosed={() => setAnchor(null)}
+      />,
+    );
+  }, [portal, anchor, align, actions, isDark, renderBubble]);
+
+  useEffect(() => {
+    if (!portal) return;
+    return () => portal.setOverlay(null);
+  }, [portal]);
 
   return (
     <>
@@ -93,7 +158,7 @@ export default forwardRef<HoldableBubbleHandle, Props>(function HoldableBubble({
         </Pressable>
       </Animated.View>
 
-      {anchor && <BubbleMenu anchor={anchor} align={align} actions={actions} isDark={isDark} bubble={renderBubble(() => {})} onClosed={() => setAnchor(null)} />}
+      {!portal && anchor && <BubbleMenu anchor={anchor} align={align} actions={actions} isDark={isDark} bubble={renderBubble(() => {})} onClosed={() => setAnchor(null)} />}
     </>
   );
 });
@@ -104,6 +169,7 @@ function BubbleMenu({
   actions,
   isDark,
   bubble,
+  useModal = true,
   onClosed,
 }: {
   anchor: Anchor;
@@ -111,6 +177,7 @@ function BubbleMenu({
   actions: BubbleAction[];
   isDark: boolean;
   bubble: React.ReactNode;
+  useModal?: boolean;
   onClosed: () => void;
 }) {
   const c = isDark ? callsPalette.dark : callsPalette.light;
@@ -148,7 +215,7 @@ function BubbleMenu({
     pending.current?.();
   };
   const finish = () => {
-    if (Platform.OS === 'ios') {
+    if (useModal && Platform.OS === 'ios') {
       setVisible(false); // → onDismiss below
       setTimeout(afterDismiss, 600); // in case onDismiss never comes
     } else {
@@ -173,15 +240,8 @@ function BubbleMenu({
     transform: [{ translateY: -10 * (1 - progress.value) }, { scale: 0.85 + 0.15 * progress.value }],
   }));
 
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="none"
-      statusBarTranslucent
-      onRequestClose={() => close()}
-      onDismiss={afterDismiss}
-    >
+  const content = (
+    <>
       <Pressable style={StyleSheet.absoluteFill} onPress={() => close()} accessibilityLabel="Close menu">
         <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]}>
           <BlurView intensity={22} tint={isDark ? 'dark' : 'light'} style={StyleSheet.absoluteFill} />
@@ -239,6 +299,27 @@ function BubbleMenu({
           </Pressable>
         ))}
       </Animated.View>
+    </>
+  );
+
+  if (!useModal) {
+    return (
+      <View style={[StyleSheet.absoluteFill, { zIndex: 9999 }]} pointerEvents="box-none">
+        {content}
+      </View>
+    );
+  }
+
+  return (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="none"
+      statusBarTranslucent
+      onRequestClose={() => close()}
+      onDismiss={afterDismiss}
+    >
+      {content}
     </Modal>
   );
 }

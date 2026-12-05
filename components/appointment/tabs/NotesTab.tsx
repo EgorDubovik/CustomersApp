@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { SymbolView } from 'expo-symbols';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { API_URL } from '@/constants/Config';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
+import HoldableBubble, { type BubbleAction } from '@/components/calls/HoldableBubble';
 import { SwipeableNote } from '../AppointmentUI';
 import { palette, styles } from '../styles';
 import { IAppointmentDetails, INote, IStickyNote } from '../types';
@@ -223,56 +225,86 @@ function StickyNotesCard({
     const done = note.status === 1;
     const overdue = !done && new Date(note.date).getTime() < Date.now();
     const canDelete = !!user && user.id === note.creator_id;
+    const actions: BubbleAction[] = [];
+    if (note.text) {
+      actions.push({
+        key: 'copy',
+        label: 'Copy text',
+        icon: { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' },
+        onPress: () => {
+          Clipboard.setStringAsync(note.text);
+          showToast({ message: 'Copied', type: 'success' });
+        },
+      });
+    }
+    if (canDelete) {
+      actions.push({
+        key: 'delete',
+        label: 'Delete',
+        icon: { ios: 'trash', android: 'delete', web: 'delete' },
+        destructive: true,
+        onPress: () => remove(note),
+      });
+    }
+
     return (
-      <View
+      <HoldableBubble
         key={note.id}
-        style={[
-          styles.stickyNote,
-          { backgroundColor: c.stickyNoteBg, borderColor: c.stickyNoteBorder, opacity: done || removingId === note.id ? 0.55 : 1 },
-        ]}
-      >
-        <View style={styles.stickyNoteTop}>
-          <Pressable onPress={() => toggleStatus(note)} hitSlop={8} disabled={updatingId === note.id}>
-            {updatingId === note.id ? (
-              <ActivityIndicator size="small" color={c.success} />
-            ) : (
-              <View style={[styles.stickyCheck, { borderColor: done ? c.success : c.textMuted, backgroundColor: done ? c.success : 'transparent' }]}>
-                {done && <SymbolView name={{ ios: 'checkmark', android: 'check', web: 'check' }} size={12} tintColor="#fff" />}
-              </View>
-            )}
-          </Pressable>
-          <Text style={{ flex: 1, fontSize: 13, color: c.text, lineHeight: 18, textDecorationLine: done ? 'line-through' : 'none' }}>
-            {linkify(note.text)}
-          </Text>
-          {canDelete && (
-            <Pressable onPress={() => remove(note)} hitSlop={8} disabled={removingId === note.id}>
-              {removingId === note.id ? (
-                <ActivityIndicator size="small" color={c.danger} />
-              ) : (
-                <SymbolView name={{ ios: 'trash', android: 'delete', web: 'delete' }} size={15} tintColor={c.danger} />
+        align="left"
+        isDark={isDark}
+        actions={actions}
+        style={{ width: '100%' }}
+        renderBubble={(onLongPress) => (
+          <View
+            style={[
+              styles.stickyNote,
+              { backgroundColor: c.stickyNoteBg, borderColor: c.stickyNoteBorder, opacity: done || removingId === note.id ? 0.55 : 1 },
+            ]}
+          >
+            <View style={styles.stickyNoteTop}>
+              <Pressable onPress={() => toggleStatus(note)} onLongPress={onLongPress} hitSlop={8} disabled={updatingId === note.id}>
+                {updatingId === note.id ? (
+                  <ActivityIndicator size="small" color={c.success} />
+                ) : (
+                  <View style={[styles.stickyCheck, { borderColor: done ? c.success : c.textMuted, backgroundColor: done ? c.success : 'transparent' }]}>
+                    {done && <SymbolView name={{ ios: 'checkmark', android: 'check', web: 'check' }} size={12} tintColor="#fff" />}
+                  </View>
+                )}
+              </Pressable>
+              <Text style={{ flex: 1, fontSize: 13, color: c.text, lineHeight: 18, textDecorationLine: done ? 'line-through' : 'none' }}>
+                {linkify(note.text, 'sn', onLongPress)}
+              </Text>
+              {canDelete && (
+                <Pressable onPress={() => remove(note)} onLongPress={onLongPress} hitSlop={8} disabled={removingId === note.id}>
+                  {removingId === note.id ? (
+                    <ActivityIndicator size="small" color={c.danger} />
+                  ) : (
+                    <SymbolView name={{ ios: 'trash', android: 'delete', web: 'delete' }} size={15} tintColor={c.danger} />
+                  )}
+                </Pressable>
               )}
-            </Pressable>
-          )}
-        </View>
-        <View style={styles.stickyNoteMeta}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-            <SymbolView
-              name={{ ios: 'bell.fill', android: 'notifications', web: 'notifications' }}
-              size={11}
-              tintColor={overdue ? c.danger : c.textMuted}
-            />
-            <Text style={{ fontSize: 11, fontWeight: '700', color: overdue ? c.danger : c.textMuted }}>{noteDate(note.date)}</Text>
-          </View>
-          {note.employee && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Text style={{ fontSize: 11, color: c.textMuted }}>{note.employee.name}</Text>
-              <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: note.employee.color || c.primary, alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={{ fontSize: 8, fontWeight: '800', color: '#fff' }}>{getInitials(note.employee.name)}</Text>
-              </View>
             </View>
-          )}
-        </View>
-      </View>
+            <View style={styles.stickyNoteMeta}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                <SymbolView
+                  name={{ ios: 'bell.fill', android: 'notifications', web: 'notifications' }}
+                  size={11}
+                  tintColor={overdue ? c.danger : c.textMuted}
+                />
+                <Text style={{ fontSize: 11, fontWeight: '700', color: overdue ? c.danger : c.textMuted }}>{noteDate(note.date)}</Text>
+              </View>
+              {note.employee && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Text style={{ fontSize: 11, color: c.textMuted }}>{note.employee.name}</Text>
+                  <View style={{ width: 20, height: 20, borderRadius: 10, backgroundColor: note.employee.color || c.primary, alignItems: 'center', justifyContent: 'center' }}>
+                    <Text style={{ fontSize: 8, fontWeight: '800', color: '#fff' }}>{getInitials(note.employee.name)}</Text>
+                  </View>
+                </View>
+              )}
+            </View>
+          </View>
+        )}
+      />
     );
   };
 
