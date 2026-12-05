@@ -5,6 +5,7 @@ import { callsPalette } from '@/components/calls/styles';
 import { PersonAvatar } from './ChatAvatar';
 import EntityCard from './EntityCard';
 import MessageTicks from './MessageTicks';
+import TaskMessageCard from './TaskMessageCard';
 import { isReadByPeer, messagePreview, NameLookup, systemText, timeOfDay } from './helpers';
 import type { ChatAttachment, ChatConversation, ChatMessage } from './types';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
@@ -88,6 +89,8 @@ function UserMessage({ message, conversation, myUserId, name, startsRun, highlig
   const fg = mine ? c.bubbleOutText : c.bubbleInText;
   const sender = conversation.members.find((m) => m.id === message.sender_id);
   const hasMedia = !message.deleted && (message.attachments.length > 0 || !!message.entity);
+  const isTaskCard = message.is_task && !message.deleted;
+  const isInProgressTask = isTaskCard && message.task_status === 'in_progress';
 
   // ─── Swipe left to reply (deleted and not-yet-sent messages can't be replied to) ───
   const canReply = !message.deleted && !message.send_status;
@@ -154,61 +157,76 @@ function UserMessage({ message, conversation, myUserId, name, startsRun, highlig
           {/* Keep the avatar column even without an avatar so a run lines up */}
           {isGroup && !mine && <View style={{ width: 30, marginBottom: 18 }}>{startsRun && <PersonAvatar name={name(message.sender_id)} color={sender?.color} size={30} />}</View>}
 
-          <View style={{ maxWidth: '78%', alignItems: mine ? 'flex-end' : 'flex-start' }}>
+          <View style={{ width: isInProgressTask ? '92%' : undefined, maxWidth: isInProgressTask ? '92%' : isTaskCard ? '84%' : '78%', alignItems: mine ? 'flex-end' : 'flex-start' }}>
             {showAuthor && <Text style={{ fontSize: 12, fontWeight: '700', color: sender?.color || c.textMuted, marginBottom: 2, marginLeft: 4 }}>{name(message.sender_id)}</Text>}
 
             <HoldableBubble
               align={mine ? 'right' : 'left'}
               isDark={isDark}
               actions={getActions(message)}
-              renderBubble={(onLongPress) => (
-                <View
-                  style={{
-                    borderRadius: 16,
-                    borderBottomRightRadius: mine && startsRun ? 4 : 16,
-                    borderBottomLeftRadius: !mine && startsRun ? 4 : 16,
-                    paddingHorizontal: hasMedia ? 4 : 12,
-                    paddingVertical: hasMedia ? 4 : 8,
-                    backgroundColor: mine ? c.bubbleOut : c.bubbleIn,
-                    borderWidth: mine ? 0 : StyleSheet.hairlineWidth,
-                    borderColor: c.bubbleInBorder,
-                    opacity: failed ? 0.7 : 1,
-                    gap: 4,
-                  }}
-                >
-                  {message.reply_to && (
-                    <Pressable
-                      onPress={() => message.reply_to && onQuotePress?.(message.reply_to.id)}
-                      onLongPress={onLongPress}
-                      accessibilityRole="button"
-                      accessibilityLabel="Go to the original message"
-                      style={({ pressed }) => ({
-                        borderLeftWidth: 2,
-                        borderLeftColor: mine ? 'rgba(255,255,255,0.7)' : c.primary,
-                        paddingLeft: 8,
-                        paddingVertical: 2,
-                        margin: hasMedia ? 6 : 0,
-                        marginBottom: 2,
-                        opacity: pressed ? 0.6 : 1,
-                      })}
-                    >
-                      <Text style={{ fontSize: 12, fontWeight: '700', color: fg }}>{name(message.reply_to.sender_id)}</Text>
-                      <Text style={{ fontSize: 12, color: fg, opacity: 0.8 }} numberOfLines={2}>
-                        {messagePreview(message.reply_to, name)}
-                      </Text>
-                    </Pressable>
-                  )}
-                  {message.deleted ? (
-                    <Text style={{ fontSize: 14, fontStyle: 'italic', color: fg, opacity: 0.7 }}>Message deleted</Text>
-                  ) : (
-                    <>
-                      {message.attachments.length > 0 && <Photos photos={message.attachments} onOpen={(i) => onOpenPhoto(message.attachments, i)} onLongPress={onLongPress} />}
-                      {message.entity && <EntityCard entity={message.entity} c={c} onLongPress={onLongPress} />}
-                      {!!message.body && <Text style={{ fontSize: 15, lineHeight: 20, color: fg, paddingHorizontal: hasMedia ? 8 : 0, paddingBottom: hasMedia ? 4 : 0 }}>{linkify(message.body, 'b', onLongPress)}</Text>}
-                    </>
-                  )}
-                </View>
-              )}
+              style={isInProgressTask ? { width: '100%' } : undefined}
+              renderBubble={(onLongPress) =>
+                isTaskCard ? (
+                  <TaskMessageCard
+                    message={message}
+                    conversation={conversation}
+                    myUserId={myUserId}
+                    name={name}
+                    c={c}
+                    isDark={isDark}
+                    onLongPress={onLongPress}
+                    onQuotePress={onQuotePress}
+                    renderPhotos={(photos, lp) => <Photos photos={photos} onOpen={(i) => onOpenPhoto(photos, i)} onLongPress={lp} />}
+                  />
+                ) : (
+                  <View
+                    style={{
+                      borderRadius: 16,
+                      borderBottomRightRadius: mine && startsRun ? 4 : 16,
+                      borderBottomLeftRadius: !mine && startsRun ? 4 : 16,
+                      paddingHorizontal: hasMedia ? 4 : 12,
+                      paddingVertical: hasMedia ? 4 : 8,
+                      backgroundColor: mine ? c.bubbleOut : c.bubbleIn,
+                      borderWidth: mine ? 0 : StyleSheet.hairlineWidth,
+                      borderColor: c.bubbleInBorder,
+                      opacity: failed ? 0.7 : 1,
+                      gap: 4,
+                    }}
+                  >
+                    {message.reply_to && (
+                      <Pressable
+                        onPress={() => message.reply_to && onQuotePress?.(message.reply_to.id)}
+                        onLongPress={onLongPress}
+                        accessibilityRole="button"
+                        accessibilityLabel="Go to the original message"
+                        style={({ pressed }) => ({
+                          borderLeftWidth: 2,
+                          borderLeftColor: mine ? 'rgba(255,255,255,0.7)' : c.primary,
+                          paddingLeft: 8,
+                          paddingVertical: 2,
+                          margin: hasMedia ? 6 : 0,
+                          marginBottom: 2,
+                          opacity: pressed ? 0.6 : 1,
+                        })}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: fg }}>{name(message.reply_to.sender_id)}</Text>
+                        <Text style={{ fontSize: 12, color: fg, opacity: 0.8 }} numberOfLines={2}>
+                          {messagePreview(message.reply_to, name)}
+                        </Text>
+                      </Pressable>
+                    )}
+                    {message.deleted ? (
+                      <Text style={{ fontSize: 14, fontStyle: 'italic', color: fg, opacity: 0.7 }}>Message deleted</Text>
+                    ) : (
+                      <>
+                        {message.attachments.length > 0 && <Photos photos={message.attachments} onOpen={(i) => onOpenPhoto(message.attachments, i)} onLongPress={onLongPress} />}
+                        {message.entity && <EntityCard entity={message.entity} c={c} onLongPress={onLongPress} />}
+                        {!!message.body && <Text style={{ fontSize: 15, lineHeight: 20, color: fg, paddingHorizontal: hasMedia ? 8 : 0, paddingBottom: hasMedia ? 4 : 0 }}>{linkify(message.body, 'b', onLongPress)}</Text>}
+                      </>
+                    )}
+                  </View>
+                )
+              }
             />
 
             {/* Time and ticks under the bubble, no background — as on the web */}

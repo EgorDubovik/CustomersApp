@@ -8,7 +8,7 @@ import { useChat } from '@/context/ChatContext';
 import { useToast } from '@/context/ToastContext';
 import { callsPalette, callsStyles as styles } from '@/components/calls/styles';
 import AttachEntitySheet from './AttachEntitySheet';
-import { entityLabel, messagePreview, NameLookup } from './helpers';
+import { entityLabel, messagePreview, NameLookup, parseTaskDraft, TASK_PREFIX } from './helpers';
 import type { ChatAttachment, ChatEntityRef, ChatMessage } from './types';
 
 /** Same limit as the backend (SendMessageDto.attachment_ids). */
@@ -50,13 +50,16 @@ interface Props {
   onCancelReply: () => void;
   /** Composer is locked: the direct chat's colleague was deactivated */
   disabledReason?: string;
+  allowTasks?: boolean;
+  taskAssigneeId?: number;
+  taskAssigneeName?: string;
 }
 
 /**
  * Message field at the bottom of a chat: text, photos (camera or library, uploaded right
  * away so sending is instant), an appointment / customer card and a reply quote.
  */
-export default function ChatComposer({ conversationId, c, name, replyTo, onCancelReply, disabledReason }: Props) {
+export default function ChatComposer({ conversationId, c, name, replyTo, onCancelReply, disabledReason, allowTasks, taskAssigneeId, taskAssigneeName }: Props) {
   const insets = useSafeAreaInsets();
   const { api, send, emitTyping } = useChat();
   const { showToast } = useToast();
@@ -91,7 +94,9 @@ export default function ChatComposer({ conversationId, c, name, replyTo, onCance
 
   const uploading = uploads.some((u) => !u.attachment && !u.error);
   const ready = uploads.filter((u) => u.attachment).map((u) => u.attachment!);
-  const canSend = (text.trim().length > 0 || ready.length > 0 || !!entity) && !uploading;
+  const taskDraft = allowTasks ? parseTaskDraft(text) : { isTask: false, body: text };
+  const hasTextContent = taskDraft.isTask ? taskDraft.body.trim().length > 0 : text.trim().length > 0;
+  const canSend = (hasTextContent || ready.length > 0 || !!entity) && !uploading;
 
   const update = (key: string, patch: Partial<Upload>) => setUploads((prev) => prev.map((u) => (u.key === key ? { ...u, ...patch } : u)));
 
@@ -150,9 +155,22 @@ export default function ChatComposer({ conversationId, c, name, replyTo, onCance
     if (u.attachment) api.discardAttachment(u.attachment.id).catch(() => {});
   };
 
+  const insertTaskPrefix = () => {
+    if (!allowTasks) return;
+    if (!taskDraft.isTask) setText(text ? `${TASK_PREFIX}${text.trimStart()}` : TASK_PREFIX);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
+
   const submit = () => {
     if (!canSend) return;
-    void send({ conversationId, body: text, entity: entity ?? undefined, attachments: ready, replyTo });
+    void send({
+      conversationId,
+      body: text,
+      entity: entity ?? undefined,
+      attachments: ready,
+      replyTo,
+      taskAssigneeId: allowTasks ? taskAssigneeId : undefined,
+    });
     setText('');
     setEntity(null);
     setUploads([]);
@@ -171,6 +189,18 @@ export default function ChatComposer({ conversationId, c, name, replyTo, onCance
           </View>
           <Pressable onPress={onCancelReply} hitSlop={10}>
             <SymbolView name={{ ios: 'xmark.circle.fill', android: 'cancel', web: 'cancel' }} size={18} tintColor={c.textFaint} />
+          </Pressable>
+        </View>
+      )}
+
+      {taskDraft.isTask && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 4, marginTop: 4, padding: 8, borderRadius: 10, backgroundColor: c.primaryMuted }}>
+          <SymbolView name={{ ios: 'checkmark.square.fill', android: 'check_box', web: 'check_box' }} size={14} tintColor={c.primary} />
+          <Text style={{ flex: 1, fontSize: 13, fontWeight: '700', color: c.primary }} numberOfLines={1}>
+            Task{taskAssigneeName ? ` → ${taskAssigneeName}` : ''}
+          </Text>
+          <Pressable onPress={() => setText(taskDraft.body)} hitSlop={10} accessibilityLabel="Cancel task mode">
+            <SymbolView name={{ ios: 'xmark', android: 'close', web: 'close' }} size={12} tintColor={c.primary} />
           </Pressable>
         </View>
       )}
@@ -215,6 +245,25 @@ export default function ChatComposer({ conversationId, c, name, replyTo, onCance
         <Pressable onPress={attachMenu} disabled={picking} hitSlop={6} style={({ pressed }) => [styles.composerIconBtn, { backgroundColor: c.inputBg }, pressed && { opacity: 0.6 }]}>
           {picking ? <ActivityIndicator size="small" color={c.primary} /> : <SymbolView name={{ ios: 'plus', android: 'add', web: 'add' }} size={18} tintColor={c.textMuted} />}
         </Pressable>
+
+        {allowTasks && (
+          <Pressable
+            onPress={insertTaskPrefix}
+            hitSlop={6}
+            accessibilityLabel="Create task"
+            style={({ pressed }) => [
+              styles.composerIconBtn,
+              { backgroundColor: taskDraft.isTask ? c.primaryMuted : c.inputBg },
+              pressed && { opacity: 0.6 },
+            ]}
+          >
+            <SymbolView
+              name={{ ios: taskDraft.isTask ? 'checkmark.square.fill' : 'checkmark.square', android: 'check_box', web: 'check_box' }}
+              size={18}
+              tintColor={taskDraft.isTask ? c.primary : c.textMuted}
+            />
+          </Pressable>
+        )}
 
         <View style={[styles.composerField, { backgroundColor: c.inputBg, borderColor: c.cardBorder }]}>
           <TextInput

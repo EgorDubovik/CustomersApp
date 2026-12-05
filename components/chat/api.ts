@@ -1,5 +1,5 @@
 import { API_URL } from '@/constants/Config';
-import type { ChatAttachment, ChatCardsResponse, ChatConversation, ChatEntitySearchResult, ChatEntityType, ChatMention, ChatMessage, SendMessagePayload } from './types';
+import type { ChatAttachment, ChatCardsResponse, ChatConversation, ChatEntitySearchResult, ChatEntityType, ChatMention, ChatMessage, ChatTaskItem, SendMessagePayload } from './types';
 
 /**
  * REST of the internal chat (nestjs/src/chat/chat.controller.ts). Sending goes here;
@@ -57,6 +57,10 @@ export function createChatApi(token: string | null) {
     cards: (customerIds: number[], appointmentIds: number[]) => request<ChatCardsResponse>('POST', '/chat/cards', { customer_ids: customerIds, appointment_ids: appointmentIds }),
     searchEntities: (q: string) => request<ChatEntitySearchResult>('GET', `/chat/entity-search${query({ q })}`),
     discardAttachment: (attachmentId: number) => request<void>('DELETE', `/chat/attachments/${attachmentId}`),
+    listMyTasks: () => request<ChatTaskItem[]>('GET', '/chat/tasks/my'),
+    startTask: (messageId: number) => request<ChatMessage>('POST', `/chat/messages/${messageId}/task/start`),
+    completeTask: (messageId: number) => request<ChatMessage>('POST', `/chat/messages/${messageId}/task/done`),
+    addTaskLog: (messageId: number, text: string) => request<ChatMessage>('POST', `/chat/messages/${messageId}/task/logs`, { text }),
 
     /**
      * Photo goes up before the message is sent. XMLHttpRequest, not fetch: the global

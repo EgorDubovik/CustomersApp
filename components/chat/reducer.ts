@@ -1,4 +1,4 @@
-import type { ChatConversation, ChatConversationShared, ChatMessage } from './types';
+import type { ChatConversation, ChatConversationShared, ChatMessage, ChatTaskItem } from './types';
 
 /**
  * Chat state — a plain-reducer port of the web store (frontend/src/store/chatSlice.ts),
@@ -24,6 +24,11 @@ export interface ChatState {
   typing: Record<number, Record<number, number>>;
   /** The chat on screen right now: messages into it don't count as unread. */
   activeConversationId: number | null;
+  /** Active tasks (open + in_progress) assigned to the current user. */
+  myTasks: ChatTaskItem[];
+  myTasksStatus: LoadStatus;
+  /** Dismissed pinned task bars per conversation (conversationId -> messageId). */
+  dismissedPinnedTaskIds: Record<number, number>;
 }
 
 /** How long "typing…" stays after the last event. The server sends them at most every 2 s. */
@@ -35,6 +40,9 @@ export const initialChatState: ChatState = {
   threads: {},
   typing: {},
   activeConversationId: null,
+  myTasks: [],
+  myTasksStatus: 'idle',
+  dismissedPinnedTaskIds: {},
 };
 
 export type ChatAction =
@@ -43,12 +51,17 @@ export type ChatAction =
   | { type: 'listLoading' }
   | { type: 'listLoaded'; conversations: ChatConversation[] }
   | { type: 'listFailed' }
+  | { type: 'tasksLoading' }
+  | { type: 'tasksLoaded'; tasks: ChatTaskItem[] }
+  | { type: 'tasksFailed' }
   | { type: 'conversationUpserted'; conversation: ChatConversationShared }
   | { type: 'conversationRemoved'; id: number }
   | { type: 'threadLoading'; conversationId: number; older: boolean }
   | { type: 'threadLoaded'; conversationId: number; older: boolean; messages: ChatMessage[]; hasMore: boolean }
   | { type: 'threadFailed'; conversationId: number; older: boolean }
-  | { type: 'messageReceived'; message: ChatMessage; myUserId: number }
+  | { type: 'messageReceived'; message: ChatMessage; myUserId: number; taskItem?: ChatTaskItem }
+  | { type: 'taskUpdated'; conversationId: number; message: ChatMessage; taskItem: ChatTaskItem; myUserId: number }
+  | { type: 'pinnedTaskDismissed'; conversationId: number; messageId: number }
   | { type: 'messageFailed'; conversationId: number; clientId: string }
   | { type: 'pendingDiscarded'; conversationId: number; clientId: string }
   | { type: 'readReceived'; conversationId: number; userId: number; messageId: number; myUserId: number }
@@ -101,6 +114,54 @@ function omit<T>(record: Record<number, T>, id: number): Record<number, T> {
   return next;
 }
 
+function upsertMyTask(tasks: ChatTaskItem[], item: ChatTaskItem): ChatTaskItem[] {
+  const next = tasks.filter((t) => t.id !== item.id);
+  next.push(item);
+  return next.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id - b.id));
+}
+
+export function messageToTaskItem(message: ChatMessage, conv?: ChatConversation): ChatTaskItem {
+  const creator = conv?.members.find((m) => m.id === message.sender_id);
+  return {
+    id: message.id,
+    conversation_id: message.conversation_id,
+    creator_id: message.sender_id,
+    creator_name: creator?.name ?? 'Former employee',
+    creator_color: creator?.color ?? null,
+    assignee_id: message.assignee_id ?? 0,
+    body: message.body,
+    entity: message.entity,
+    attachments_count: message.attachments.length,
+    task_status: message.task_status ?? 'open',
+    created_at: message.created_at,
+    completed_at: message.completed_at,
+    recent_logs: message.task_logs.slice(-2),
+  };
+}
+
+function syncTaskState(state: ChatState, message: ChatMessage, myUserId: number, taskItem?: ChatTaskItem): ChatState {
+  const conv = state.conversations[message.conversation_id];
+  if (message.deleted) {
+    let next: ChatState = { ...state, myTasks: state.myTasks.filter((t) => t.id !== message.id) };
+    if (conv?.pinned_task?.id === message.id) next = setConversation(next, { ...conv, pinned_task: null });
+    return next;
+  }
+  if (!message.is_task || isPending(message) || message.assignee_id == null) return state;
+
+  const item = taskItem ?? messageToTaskItem(message, conv);
+  let next = state;
+  if (conv && message.sender_id === myUserId && (!conv.pinned_task || conv.pinned_task.id <= message.id)) {
+    next = setConversation(next, { ...conv, pinned_task: item });
+  }
+  if (message.assignee_id === myUserId) {
+    next = {
+      ...next,
+      myTasks: message.task_status === 'done' ? next.myTasks.filter((t) => t.id !== message.id) : upsertMyTask(next.myTasks, item),
+    };
+  }
+  return next;
+}
+
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case 'reset':
@@ -119,8 +180,17 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case 'listFailed':
       return state.listStatus === 'success' ? state : { ...state, listStatus: 'error' };
 
+    case 'tasksLoading':
+      return state.myTasksStatus === 'success' ? state : { ...state, myTasksStatus: 'loading' };
+
+    case 'tasksLoaded':
+      return { ...state, myTasksStatus: 'success', myTasks: action.tasks };
+
+    case 'tasksFailed':
+      return state.myTasksStatus === 'success' ? state : { ...state, myTasksStatus: 'error' };
+
     case 'conversationUpserted': {
-      // Socket events don't carry the recipient's own fields (unread, muted) — keep ours.
+      // Socket events don't carry the recipient's own fields (unread, muted, pinned_task) — keep ours.
       const incoming = action.conversation;
       const existing = state.conversations[incoming.id];
       const keepOldLast = !!existing?.last_message && (incoming.last_message?.id ?? 0) < existing.last_message.id;
@@ -128,6 +198,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ...incoming,
         unread_count: incoming.unread_count ?? existing?.unread_count ?? 0,
         muted: incoming.muted ?? existing?.muted ?? false,
+        pinned_task: incoming.pinned_task !== undefined ? incoming.pinned_task : (existing?.pinned_task ?? null),
         last_message: keepOldLast ? existing!.last_message : incoming.last_message,
         last_message_at: keepOldLast ? existing!.last_message_at : incoming.last_message_at,
       });
@@ -148,6 +219,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         conversations: omit(state.conversations, action.id),
         threads: omit(state.threads, action.id),
         typing: omit(state.typing, action.id),
+        dismissedPinnedTaskIds: omit(state.dismissedPinnedTaskIds, action.id),
+        myTasks: state.myTasks.filter((t) => t.conversation_id !== action.id),
         activeConversationId: state.activeConversationId === action.id ? null : state.activeConversationId,
       };
 
@@ -190,7 +263,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     }
 
     case 'messageReceived': {
-      const { message, myUserId } = action;
+      const { message, myUserId, taskItem } = action;
       const conversationId = message.conversation_id;
       let next = state;
 
@@ -213,6 +286,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         next = setConversation(next, c);
       }
 
+      next = syncTaskState(next, message, myUserId, taskItem);
+
       const typing = state.typing[conversationId];
       if (message.sender_id != null && typing?.[message.sender_id]) {
         const rest = { ...typing };
@@ -221,6 +296,26 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       }
       return next;
     }
+
+    case 'taskUpdated': {
+      const { conversationId, message, taskItem, myUserId } = action;
+      let next = state;
+      const thread = state.threads[conversationId];
+      if (thread && thread.items.some((m) => m.id === message.id)) {
+        next = setThread(next, conversationId, { ...thread, items: upsertMessage(thread.items, message).items });
+      }
+      const conversation = next.conversations[conversationId];
+      if (conversation?.last_message?.id === message.id) {
+        next = setConversation(next, { ...conversation, last_message: message });
+      }
+      return syncTaskState(next, message, myUserId, taskItem);
+    }
+
+    case 'pinnedTaskDismissed':
+      return {
+        ...state,
+        dismissedPinnedTaskIds: { ...state.dismissedPinnedTaskIds, [action.conversationId]: action.messageId },
+      };
 
     case 'messageFailed':
     case 'pendingDiscarded': {

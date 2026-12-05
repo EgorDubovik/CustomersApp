@@ -8,6 +8,7 @@ import { useChat } from '@/context/ChatContext';
 import { useColorScheme } from '@/components/useColorScheme';
 import { useRefreshControlKey } from '@/hooks/useRefreshControlKey';
 import ChatAvatar from '@/components/chat/ChatAvatar';
+import TasksSheet from '@/components/chat/TasksSheet';
 import { conversationTitle, listTime, makeNameLookup, messagePreview } from '@/components/chat/helpers';
 import { sortConversations } from '@/components/chat/reducer';
 import type { ChatConversation } from '@/components/chat/types';
@@ -20,9 +21,10 @@ export default function ChatListScreen() {
   const isDark = useColorScheme() === 'dark';
   const c = isDark ? callsPalette.dark : callsPalette.light;
   const { companyEmployees } = useAuth();
-  const { state, myUserId, api, upsertConversation } = useChat();
+  const { state, myUserId, api, myTasksCount, loadMyTasks, upsertConversation } = useChat();
   const [search, setSearch] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [tasksOpen, setTasksOpen] = useState(false);
   const refreshKey = useRefreshControlKey();
 
   const conversations = useMemo(() => {
@@ -35,7 +37,7 @@ export default function ChatListScreen() {
   const refresh = async () => {
     setRefreshing(true);
     try {
-      (await api.listConversations()).forEach(upsertConversation);
+      await Promise.all([(api.listConversations()).then((list) => list.forEach(upsertConversation)), loadMyTasks()]);
     } catch {
       // The list stays as it was; the socket reconnect reloads it anyway
     } finally {
@@ -98,9 +100,34 @@ export default function ChatListScreen() {
       <View style={styles.searchWrap}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
           <Text style={{ fontSize: 26, fontWeight: '800', color: c.text }}>Chat</Text>
-          <Pressable onPress={newChat} hitSlop={8} accessibilityLabel="New chat" style={({ pressed }) => [styles.headerIconBtn, { backgroundColor: c.primary }, pressed && { opacity: 0.6 }]}>
-            <SymbolView name={{ ios: 'square.and.pencil', android: 'edit_square', web: 'edit_square' }} size={18} tintColor="#fff" />
-          </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Pressable
+              onPress={() => setTasksOpen(true)}
+              hitSlop={6}
+              accessibilityLabel="My Tasks"
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                height: 36,
+                paddingHorizontal: 11,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: c.cardBorder,
+                backgroundColor: c.card,
+                opacity: pressed ? 0.6 : 1,
+              })}
+            >
+              <SymbolView name={{ ios: 'checklist', android: 'checklist', web: 'checklist' }} size={16} tintColor={c.primary} />
+              <Text style={{ fontSize: 13, fontWeight: '700', color: c.text }}>Tasks</Text>
+              <View style={{ backgroundColor: myTasksCount > 0 ? c.primary : c.inputBg, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 999 }}>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: myTasksCount > 0 ? '#fff' : c.textMuted }}>{myTasksCount}</Text>
+              </View>
+            </Pressable>
+            <Pressable onPress={newChat} hitSlop={8} accessibilityLabel="New chat" style={({ pressed }) => [styles.headerIconBtn, { backgroundColor: c.primary }, pressed && { opacity: 0.6 }]}>
+              <SymbolView name={{ ios: 'square.and.pencil', android: 'edit_square', web: 'edit_square' }} size={18} tintColor="#fff" />
+            </Pressable>
+          </View>
         </View>
         <View style={[styles.searchInputRow, { backgroundColor: c.card, borderColor: c.cardBorder }]}>
           <SymbolView name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} size={16} tintColor={c.textMuted} />
@@ -128,6 +155,8 @@ export default function ChatListScreen() {
           }
         />
       )}
+
+      <TasksSheet visible={tasksOpen} onClose={() => setTasksOpen(false)} c={c} isDark={isDark} />
     </View>
   );
 }

@@ -3,6 +3,33 @@
 export type ChatConversationType = 'direct' | 'group';
 export type ChatMessageType = 'text' | 'entity' | 'system';
 export type ChatEntityType = 'customer' | 'appointment';
+export type ChatTaskStatus = 'open' | 'in_progress' | 'done';
+
+export interface ChatTaskLog {
+  id: number;
+  message_id: number;
+  user_id: number | null;
+  user_name: string;
+  text: string;
+  is_system: boolean;
+  created_at: string;
+}
+
+export interface ChatTaskItem {
+  id: number;
+  conversation_id: number;
+  creator_id: number | null;
+  creator_name: string;
+  creator_color: string | null;
+  assignee_id: number;
+  body: string | null;
+  entity: ChatEntityRef | null;
+  attachments_count: number;
+  task_status: ChatTaskStatus;
+  created_at: string;
+  completed_at: string | null;
+  recent_logs: ChatTaskLog[];
+}
 
 export interface ChatEntityRef {
   type: ChatEntityType;
@@ -52,6 +79,11 @@ export interface ChatMessage {
   created_at: string;
   edited_at: string | null;
   deleted: boolean;
+  is_task: boolean;
+  task_status: ChatTaskStatus | null;
+  assignee_id: number | null;
+  completed_at: string | null;
+  task_logs: ChatTaskLog[];
   send_status?: ChatSendStatus;
 }
 
@@ -65,11 +97,13 @@ export interface ChatConversation {
   last_message: ChatMessage | null;
   unread_count: number;
   muted: boolean;
+  pinned_task: ChatTaskItem | null;
   members: ChatMember[];
 }
 
 /** То же, что приходит в `chat:conversation_updated`: без личных полей получателя. */
-export type ChatConversationShared = Omit<ChatConversation, 'unread_count' | 'muted'> & Partial<Pick<ChatConversation, 'unread_count' | 'muted'>>;
+export type ChatConversationShared = Omit<ChatConversation, 'unread_count' | 'muted' | 'pinned_task'> &
+  Partial<Pick<ChatConversation, 'unread_count' | 'muted' | 'pinned_task'>>;
 
 export interface ChatMention {
   conversation: ChatConversation;

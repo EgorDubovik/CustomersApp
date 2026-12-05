@@ -12,7 +12,7 @@ import { useChat } from '@/context/ChatContext';
 export default function TabLayout() {
   const colorScheme = useColorScheme();
   const { isStaff, callsUnread, setCallsUnread, mentionsUnread, setMentionsUnread } = useAuth();
-  const { unread: chatUnread } = useChat();
+  const { badgeTotal: chatBadge } = useChat();
 
   // Backend pushes the company-wide total whenever something is read or arrives
   useSocketEvent<{ total: number }>('conversation.unread', ({ total }) => {
@@ -120,7 +120,7 @@ export default function TabLayout() {
           title: 'Chat',
           // Own header with the search and the "new chat" button
           headerShown: false,
-          tabBarBadge: chatUnread > 0 ? (chatUnread > 99 ? '99+' : chatUnread) : undefined,
+          tabBarBadge: chatBadge > 0 ? (chatBadge > 99 ? '99+' : chatBadge) : undefined,
           tabBarIcon: ({ color, focused }) => (
             <SymbolView
               name={{

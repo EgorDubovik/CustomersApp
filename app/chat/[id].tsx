@@ -12,6 +12,7 @@ import ChatComposer from '@/components/chat/ChatComposer';
 import ChatHeader from '@/components/chat/ChatHeader';
 import MessageItem, { HIGHLIGHT_FADE_MS } from '@/components/chat/MessageItem';
 import PhotoViewer from '@/components/chat/PhotoViewer';
+import PinnedTaskBar from '@/components/chat/PinnedTaskBar';
 import { conversationTitle, dayLabel, directPeer, isSameDay, makeNameLookup, startsNewRun } from '@/components/chat/helpers';
 import { TYPING_VISIBLE_MS } from '@/components/chat/reducer';
 import type { ChatAttachment, ChatMessage } from '@/components/chat/types';
@@ -19,7 +20,7 @@ import { callsPalette } from '@/components/calls/styles';
 import type { BubbleAction } from '@/components/calls/HoldableBubble';
 
 /** How many older pages we pull looking for a linked message (`?m=`). */
-const JUMP_MAX_PAGES = 5;
+const JUMP_MAX_PAGES = 10;
 const HIGHLIGHT_MS = 2500;
 /** A tap on a reply's quote: the highlight fades in and, once full, right away fades out. */
 const REPLY_HIGHLIGHT_MS = HIGHLIGHT_FADE_MS;
@@ -105,6 +106,17 @@ export default function ChatThreadScreen() {
     setJumpTarget({ id: messageId, delay: 0, highlightMs: REPLY_HIGHLIGHT_MS });
   }, []);
 
+  const jumpToTask = useCallback((messageId: number) => {
+    jumpPages.current = 0;
+    setJumpTarget({ id: messageId, delay: 0, highlightMs: HIGHLIGHT_MS });
+  }, []);
+
+  useEffect(() => {
+    if (!jumpTo) return;
+    jumpPages.current = 0;
+    setJumpTarget({ id: jumpTo, delay: 250, highlightMs: HIGHLIGHT_MS });
+  }, [jumpTo, conversationId]);
+
   useEffect(() => {
     if (!jumpTarget || thread?.status !== 'success') return;
     const index = items.findIndex((m) => m.id === jumpTarget.id);
@@ -171,10 +183,20 @@ export default function ChatThreadScreen() {
   const onRetry = useCallback(
     (m: ChatMessage) => {
       if (!m.client_id) return;
+      const peerMember = conversation?.type === 'direct' ? directPeer(conversation, myUserId) : undefined;
+      const body = m.is_task ? (m.body ? `/Task ${m.body}` : '/Task ') : (m.body ?? undefined);
       discardPending(conversationId, m.client_id);
-      void send({ conversationId, body: m.body ?? undefined, entity: m.entity ?? undefined, attachments: m.attachments, replyTo: m.reply_to, clientId: m.client_id });
+      void send({
+        conversationId,
+        body,
+        entity: m.entity ?? undefined,
+        attachments: m.attachments,
+        replyTo: m.reply_to,
+        clientId: m.client_id,
+        taskAssigneeId: peerMember?.id,
+      });
     },
-    [conversationId, send, discardPending],
+    [conversationId, conversation, myUserId, send, discardPending],
   );
   const onDiscard = useCallback((m: ChatMessage) => m.client_id && discardPending(conversationId, m.client_id), [conversationId, discardPending]);
   const onOpenPhoto = useCallback((photos: ChatAttachment[], index: number) => setViewer({ photos, index }), []);
@@ -209,6 +231,9 @@ export default function ChatThreadScreen() {
     : '';
   const subtitle = typingText || (conversation?.type === 'group' ? `${conversation.members.length} members` : peer && !peer.active ? 'deactivated' : '');
   const disabledReason = peer && !peer.active ? 'You can no longer write here' : undefined;
+  const pinnedTask = conversation?.pinned_task;
+  const dismissedPinnedId = state.dismissedPinnedTaskIds[conversationId];
+  const showPinnedTask = !!conversation && !!pinnedTask && pinnedTask.creator_id === myUserId && dismissedPinnedId !== pinnedTask.id;
 
   const renderItem = ({ item, index }: { item: ChatMessage; index: number }) => {
     const older = items[index + 1];
@@ -265,6 +290,17 @@ export default function ChatThreadScreen() {
         }
       />
 
+      {showPinnedTask && (
+        <PinnedTaskBar
+          conversationId={conversationId}
+          pinnedTask={pinnedTask}
+          members={conversation.members}
+          c={c}
+          isDark={isDark}
+          onJump={jumpToTask}
+        />
+      )}
+
       {!conversation || !thread || (thread.status !== 'success' && thread.items.length === 0) ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
           {thread?.status === 'error' ? (
@@ -301,7 +337,17 @@ export default function ChatThreadScreen() {
       )}
 
       {!!conversation && (
-        <ChatComposer conversationId={conversationId} c={c} name={name} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} disabledReason={disabledReason} />
+        <ChatComposer
+          conversationId={conversationId}
+          c={c}
+          name={name}
+          replyTo={replyTo}
+          onCancelReply={() => setReplyTo(null)}
+          disabledReason={disabledReason}
+          allowTasks={conversation.type === 'direct' && !!peer && peer.id !== myUserId}
+          taskAssigneeId={peer?.id}
+          taskAssigneeName={peer?.name}
+        />
       )}
 
       <PhotoViewer photos={viewer?.photos ?? []} index={viewer?.index ?? null} onClose={() => setViewer(null)} />
