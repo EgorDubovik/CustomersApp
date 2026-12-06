@@ -15,7 +15,7 @@ import * as storage from '@/utils/storage';
 import { outboundCallsSupported } from '@/utils/outboundCall';
 import { callsPalette, callsStyles as styles } from '@/components/calls/styles';
 import { ICall, IConversation, ISmsMessage } from '@/components/calls/types';
-import { applyConversationRead, getBusinessNumberFromCall, isCallUnread, isMessageUnread, mergeCallIntoConversation, mergeSmsIntoConversation, sortByActivity } from '@/components/calls/helpers';
+import { applyConversationRead, applyVoicemailTranscription, getBusinessNumberFromCall, isCallUnread, isMessageUnread, mergeCallIntoConversation, mergeSmsIntoConversation, sortByActivity, type VoicemailTranscribedEvent } from '@/components/calls/helpers';
 
 const PER_PAGE = 20;
 const HIDDEN_PHONES_KEY = 'calls_hidden_company_phones';
@@ -151,6 +151,11 @@ export default function CallsScreen() {
     });
   });
 
+  useSocketEvent<VoicemailTranscribedEvent>('call.voicemail.transcribed', (event) => {
+    if (!event?.callId) return;
+    setConversations((prev) => prev.map((conv) => applyVoicemailTranscription(conv, event)));
+  });
+
   useSocketEvent<{ message: ISmsMessage; customer?: { id: number; name: string } | null }>('sms.received', ({ message, customer }) => {
     if (!message?.conversation_id) return;
     setConversations((prev) => {
@@ -175,6 +180,11 @@ export default function CallsScreen() {
       };
       return [fresh, ...prev];
     });
+  });
+
+  useSocketEvent<VoicemailTranscribedEvent>('call.voicemail.transcribed', (event) => {
+    if (!event?.callId) return;
+    setConversations((prev) => prev.map((conv) => applyVoicemailTranscription(conv, event)));
   });
 
   // Someone changed who works which line: reload the lines and the list right away

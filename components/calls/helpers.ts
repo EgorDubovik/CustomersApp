@@ -97,8 +97,8 @@ export const isSameDay = (a: string, b: string) => {
  * Unread call = finished and never picked up. Same rule as the backend (calls/unread-call.ts):
  * an incoming call has no read_at while it is still ringing, and that is not "unread".
  */
-export const isCallUnread = (call: Pick<ICall, 'read_at' | 'status' | 'completed_at'>) =>
-  !call.read_at && (Boolean(call.completed_at) || call.status === 'no-answer' || call.status === 'completed');
+export const isCallUnread = (call: Pick<ICall, 'read_at' | 'status' | 'completed_at' | 'voicemail_url'>) =>
+  !call.read_at && (Boolean(call.completed_at) || call.status === 'no-answer' || call.status === 'completed' || Boolean(call.voicemail_url));
 
 export const isMessageUnread = (m: Pick<ISmsMessage, 'read_at'>) => !m.read_at;
 
@@ -145,6 +145,26 @@ export const mergeSmsIntoConversation = (conv: IConversation, message: ISmsMessa
     last_message: message,
     unread_count: Math.max(0, (conv.unread_count ?? 0) + unreadDelta(previous, message, isMessageUnread)),
     last_call_at: new Date(message.created_at) > new Date(conv.last_call_at || 0) ? message.created_at : conv.last_call_at,
+  };
+};
+
+export interface VoicemailTranscribedEvent {
+  callId: string;
+  conversationId: string;
+  companyId?: number;
+  voicemail_transcription: string | null;
+}
+
+export const applyVoicemailTranscription = (conv: IConversation, event: VoicemailTranscribedEvent): IConversation => {
+  if (event.conversationId && conv.id !== event.conversationId) return conv;
+  const inCalls = conv.calls?.some((c) => c.id === event.callId) ?? false;
+  const inLastCall = conv.last_call?.id === event.callId;
+  if (!inCalls && !inLastCall) return conv;
+  const text = event.voicemail_transcription;
+  return {
+    ...conv,
+    calls: inCalls ? conv.calls?.map((c) => (c.id === event.callId ? { ...c, voicemail_transcription: text } : c)) : conv.calls,
+    last_call: inLastCall && conv.last_call ? { ...conv.last_call, voicemail_transcription: text } : conv.last_call,
   };
 };
 

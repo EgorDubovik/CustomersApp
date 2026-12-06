@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { SymbolView } from 'expo-symbols';
 import { formatDate } from '@/components/scheduler/utils/TimeHelper';
+import { useToast } from '@/context/ToastContext';
+import { linkify } from '@/utils/linkify';
 import AudioPlayer from './AudioPlayer';
 import { callsPalette, callsStyles as styles } from './styles';
 import { ICall, ICallComment } from './types';
@@ -37,6 +40,7 @@ const useElapsedSeconds = (since: string | null | undefined, enabled: boolean) =
 
 export default function CallItem({ call, isDark, onCommentsChange, onShowTranscription, focusKey, focusCommentId }: Props) {
   const c = isDark ? callsPalette.dark : callsPalette.light;
+  const { showToast } = useToast();
 
   const [showSummary, setShowSummary] = useState(false);
   // Comments sheet: open, and the screen Y it rises from (null → from the bottom)
@@ -51,14 +55,15 @@ export default function CallItem({ call, isDark, onCommentsChange, onShowTranscr
 
   const isOutgoing = call.direction === 'outgoing';
   const isCompleted = call.status === 'completed';
-  const isMissed = call.is_missed_call || call.status === 'no-answer';
   const isVoicemail = Boolean(call.voicemail_url);
+  const isMissed = call.is_missed_call || call.status === 'no-answer' || isVoicemail;
+  const voicemailText = call.voicemail_transcription?.trim() || '';
   const audioUrl = (isVoicemail ? call.voicemail_url : call.recording_url) || call.voicemail_url || call.recording_url || '';
   const hasRecord = Boolean(audioUrl);
   const audioDuration = isVoicemail ? Number(call.voicemail_duration) || call.duration_seconds || 0 : call.duration_seconds || 0;
 
-  // Live call: ringing until answered_at, then "in progress" until completed_at
-  const isLive = !call.completed_at && (call.status === 'ringing' || call.status === 'active');
+  // Live call: ringing until answered_at, then "in progress" until completed_at (never live if voicemail already exists)
+  const isLive = !isVoicemail && !call.completed_at && (call.status === 'ringing' || call.status === 'active');
   const isOngoing = isLive && !!call.answered_at;
   const isRinging = isLive && !call.answered_at;
   const elapsed = useElapsedSeconds(call.answered_at, isOngoing);
@@ -82,6 +87,19 @@ export default function CallItem({ call, isDark, onCommentsChange, onShowTranscr
   // Long press on the bubble: comments and, when the call was recorded / analysed, its transcription
   const hasTranscription = !!call.ai_details?.transcription || !!call.ai_details?.summary || (isCompleted && hasRecord);
   const actions: BubbleAction[] = [
+    ...(isVoicemail && voicemailText
+      ? [
+          {
+            key: 'copy',
+            label: 'Copy text',
+            icon: { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' } as BubbleAction['icon'],
+            onPress: () => {
+              Clipboard.setStringAsync(voicemailText);
+              showToast({ message: 'Copied', type: 'success' });
+            },
+          },
+        ]
+      : []),
     {
       key: 'comments',
       label: commentsCount ? `Comments (${commentsCount})` : 'Add comment',
@@ -97,7 +115,7 @@ export default function CallItem({ call, isDark, onCommentsChange, onShowTranscr
       onPress: () => onShowTranscription(call.id),
     });
 
-  const bubble = () => (
+  const bubble = (onLongPress?: () => void) => (
     <View style={[styles.bubble, isOutgoing ? styles.bubbleOut : styles.bubbleIn, { backgroundColor: bubbleBg, maxWidth: '100%', gap: 8 }, !isOutgoing && { borderWidth: StyleSheet.hairlineWidth, borderColor: c.bubbleInBorder }]}>
       {isMissed && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -129,6 +147,21 @@ export default function CallItem({ call, isDark, onCommentsChange, onShowTranscr
             No record{callDuration ? `. Call duration: ${callDuration}` : ''}
           </Text>
         ))}
+
+      {isVoicemail && !!voicemailText && (
+        <View
+          style={{
+            marginTop: 2,
+            paddingTop: 8,
+            borderTopWidth: StyleSheet.hairlineWidth,
+            borderTopColor: isOutgoing ? 'rgba(255,255,255,0.3)' : c.divider,
+          }}
+        >
+          <Text style={{ fontSize: 14, lineHeight: 20, color: bubbleText }}>
+            {linkify(voicemailText, 'vm', onLongPress)}
+          </Text>
+        </View>
+      )}
     </View>
   );
 

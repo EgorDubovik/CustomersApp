@@ -25,6 +25,7 @@ export interface ICall {
   recording_expected: boolean | null;
   voicemail_url: string | null;
   voicemail_duration: number | null;
+  voicemail_transcription?: string | null;
   answered_at: string | null;
   completed_at: string | null;
   read_at: string | null;

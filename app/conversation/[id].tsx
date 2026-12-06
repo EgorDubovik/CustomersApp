@@ -21,7 +21,7 @@ import RelatedConversationsButton from '@/components/calls/RelatedConversationsB
 import DropdownMenu, { type DropdownItem } from '@/components/calls/DropdownMenu';
 import { callsPalette, callsStyles as styles } from '@/components/calls/styles';
 import { ICall, ICallComment, IConversation, ISmsMessage, TimelineItem } from '@/components/calls/types';
-import { applyConversationRead, formatPhoneNumber, getCompanyPhone, getCustomerPhone, getEmployeeByPhone, getMatchedCompanyPhone, isSameDay, mergeCallIntoConversation, mergeSmsIntoConversation } from '@/components/calls/helpers';
+import { applyConversationRead, applyVoicemailTranscription, formatPhoneNumber, getCompanyPhone, getCustomerPhone, getEmployeeByPhone, getMatchedCompanyPhone, isSameDay, mergeCallIntoConversation, mergeSmsIntoConversation, type VoicemailTranscribedEvent } from '@/components/calls/helpers';
 
 const PAGE_SIZE = 15;
 
@@ -151,6 +151,10 @@ export default function ConversationScreen() {
     setConversation((prev) =>
       prev ? { ...prev, calls: prev.calls?.map((x) => (x.id === callId ? { ...x, ai_details: { ...(x.ai_details ?? {}), summary, transcription } } : x)) } : prev,
     );
+  });
+  useSocketEvent<VoicemailTranscribedEvent>('call.voicemail.transcribed', (event) => {
+    if (event?.conversationId && event.conversationId !== id) return;
+    setConversation((prev) => (prev ? applyVoicemailTranscription(prev, event) : prev));
   });
   useSocketEvent<{ conversationId: string; readAt: string }>('conversation.read', ({ conversationId, readAt }) => {
     if (conversationId !== id) return;
