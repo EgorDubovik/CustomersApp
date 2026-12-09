@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
@@ -9,7 +9,7 @@ import { useColorScheme } from '@/components/useColorScheme';
 import { useKeyboardOverlap } from '@/hooks/useKeyboardOverlap';
 import { callsPalette, callsStyles as styles } from '@/components/calls/styles';
 import ChatAvatar, { PersonAvatar } from './ChatAvatar';
-import { conversationTitle, directPeer, entityLabel, listTime } from './helpers';
+import { conversationTitle, directPeer, entityLabel, listTime, parseTaskDraft, TASK_PREFIX } from './helpers';
 import { sortConversations } from './reducer';
 import type { ChatConversation, ChatEntityRef, ChatMention } from './types';
 
@@ -19,7 +19,8 @@ const DISPATCHER = 3;
 const RECENT_LIMIT = 10;
 const CIRCLE = 56;
 
-type Target = { kind: 'conversation' | 'user'; id: number; label: string };
+/** `assignee` — who a `/Task` goes to; set only for a colleague or a direct chat (tasks live in direct chats). */
+type Target = { kind: 'conversation' | 'user'; id: number; label: string; assignee?: { id: number; name: string } };
 
 /** One circle of the share row: a colleague or a chat. */
 type ShareItem = { key: string; target: Target; avatar: React.ReactNode };
@@ -56,6 +57,7 @@ export default function ChatEntityButton({ entity, suggestedUserIds = [], tint, 
   const [target, setTarget] = useState<Target | null>(null);
   const [comment, setComment] = useState('');
   const [sending, setSending] = useState(false);
+  const commentRef = useRef<TextInput>(null);
   // The sheet is a pageSheet Modal — KeyboardAvoidingView mis-measures there and hid the comment field.
   const keyboard = useKeyboardOverlap(open);
 
@@ -92,12 +94,21 @@ export default function ChatEntityButton({ entity, suggestedUserIds = [], tint, 
 
   const personItem = (e: { id: number; name: string; color?: string | null }): ShareItem => ({
     key: `u-${e.id}`,
-    target: { kind: 'user', id: e.id, label: e.name },
+    target: { kind: 'user', id: e.id, label: e.name, assignee: { id: e.id, name: e.name } },
     avatar: <PersonAvatar name={e.name} color={e.color} size={CIRCLE} />,
   });
+  const conversationTarget = (conv: ChatConversation): Target => {
+    const peer = conv.type === 'direct' ? directPeer(conv, myUserId) : undefined;
+    return {
+      kind: 'conversation',
+      id: conv.id,
+      label: conversationTitle(conv, myUserId),
+      assignee: peer && peer.id !== myUserId ? { id: peer.id, name: peer.name } : undefined,
+    };
+  };
   const chatItem = (conv: ChatConversation): ShareItem => ({
     key: `c-${conv.id}`,
-    target: { kind: 'conversation', id: conv.id, label: conversationTitle(conv, myUserId) },
+    target: conversationTarget(conv),
     avatar: <ChatAvatar conversation={conv} myUserId={myUserId} size={CIRCLE} tint={c.primary} />,
   });
 
@@ -120,6 +131,15 @@ export default function ChatEntityButton({ entity, suggestedUserIds = [], tint, 
   const isSelected = (t: Target) => target?.kind === t.kind && target.id === t.id;
   const toggle = (t: Target) => setTarget(isSelected(t) ? null : t);
 
+  // `/Task` — same as the chat composer, only when the picked target is a colleague / direct chat
+  const taskAssignee = target?.assignee;
+  const taskDraft = taskAssignee ? parseTaskDraft(comment) : { isTask: false, body: comment };
+  const insertTaskPrefix = () => {
+    if (!taskAssignee) return;
+    if (!taskDraft.isTask) setComment(comment ? `${TASK_PREFIX}${comment.trimStart()}` : TASK_PREFIX);
+    requestAnimationFrame(() => commentRef.current?.focus());
+  };
+
   const doSend = async () => {
     if (!target || sending) return;
     setSending(true);
@@ -130,9 +150,9 @@ export default function ChatEntityButton({ entity, suggestedUserIds = [], tint, 
         upsertConversation(conversation);
         conversationId = conversation.id;
       }
-      const saved = await send({ conversationId, entity, body: comment.trim() || undefined });
+      const saved = await send({ conversationId, entity, body: comment.trim() || undefined, taskAssigneeId: taskAssignee?.id });
       if (!saved) throw new Error('Could not send. Try again.');
-      showToast({ message: `Sent to ${target.label}`, type: 'success' });
+      showToast({ message: `${taskDraft.isTask ? 'Task sent' : 'Sent'} to ${target.label}`, type: 'success' });
       close();
       loadMentions();
     } catch (e: any) {
@@ -229,7 +249,7 @@ export default function ChatEntityButton({ entity, suggestedUserIds = [], tint, 
             ) : (
               <View style={{ paddingHorizontal: 8 }}>
                 {discussed.map((m) => {
-                  const t: Target = { kind: 'conversation', id: m.conversation.id, label: conversationTitle(m.conversation, myUserId) };
+                  const t = conversationTarget(m.conversation);
                   const selected = isSelected(t);
                   return (
                     <Pressable
@@ -279,8 +299,42 @@ export default function ChatEntityButton({ entity, suggestedUserIds = [], tint, 
           </ScrollView>
 
           {/* Composer: the message goes together with the card */}
+          {taskDraft.isTask && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8, borderTopWidth: 1, borderTopColor: c.cardBorder, backgroundColor: c.primaryMuted }}>
+              <SymbolView name={{ ios: 'checkmark.square.fill', android: 'check_box', web: 'check_box' }} size={14} tintColor={c.primary} />
+              <Text style={{ flex: 1, fontSize: 13, fontWeight: '700', color: c.primary }} numberOfLines={1}>
+                Task → {taskAssignee?.name}
+              </Text>
+              <Pressable onPress={() => setComment(taskDraft.body)} hitSlop={10} accessibilityLabel="Cancel task mode">
+                <SymbolView name={{ ios: 'xmark', android: 'close', web: 'close' }} size={12} tintColor={c.primary} />
+              </Pressable>
+            </View>
+          )}
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 12, paddingBottom: keyboard.keyboardOpen ? 12 : 28, borderTopWidth: 1, borderTopColor: c.cardBorder, backgroundColor: c.card }}>
+            {taskAssignee && (
+              <Pressable
+                onPress={insertTaskPrefix}
+                hitSlop={6}
+                accessibilityLabel="Create task"
+                style={({ pressed }) => ({
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: taskDraft.isTask ? c.primaryMuted : c.inputBg,
+                  opacity: pressed ? 0.6 : 1,
+                })}
+              >
+                <SymbolView
+                  name={{ ios: taskDraft.isTask ? 'checkmark.square.fill' : 'checkmark.square', android: 'check_box', web: 'check_box' }}
+                  size={18}
+                  tintColor={taskDraft.isTask ? c.primary : c.textMuted}
+                />
+              </Pressable>
+            )}
             <TextInput
+              ref={commentRef}
               value={comment}
               onChangeText={setComment}
               placeholder={target ? `Message to ${target.label}` : 'Pick a chat or colleague'}
