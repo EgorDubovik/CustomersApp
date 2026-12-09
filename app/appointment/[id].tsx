@@ -901,6 +901,10 @@ export default function AppointmentDetailsScreen() {
                     onEditService={handleOpenEditService}
                     onRefresh={() => fetchDetails(true)}
                     setScrollEnabled={setScrollEnabled}
+                    onOpenNotesChat={() => {
+                      setFocusNotesInput(false);
+                      setNotesModalVisible(true);
+                    }}
                   />
                 </View>
               </View>

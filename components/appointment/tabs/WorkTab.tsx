@@ -3,8 +3,9 @@ import { ActivityIndicator, Alert, Linking, Pressable, Text, View } from 'react-
 import { SymbolView } from 'expo-symbols';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { API_URL } from '@/constants/Config';
+import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
-import { PaymentProgressBar } from '../AppointmentUI';
+import { PaymentProgressBar, SwipeableNote } from '../AppointmentUI';
 import DiscountModal from '../DiscountModal';
 import ExpenseModal from '../ExpenseModal';
 import MaterialModal from '../MaterialModal';
@@ -23,10 +24,16 @@ interface Props {
   onEditService: (svc: IService) => void;
   onRefresh: () => Promise<void> | void;
   setScrollEnabled: (enabled: boolean) => void;
+  /** Opens the notes chat (same as on the Notes tab) */
+  onOpenNotesChat: () => void;
 }
 
-export default function WorkTab({ appointment, token, isDark, formatDate, onAddService, onEditService, onRefresh, setScrollEnabled }: Props) {
+export default function WorkTab({ appointment, token, isDark, formatDate, onAddService, onEditService, onRefresh, setScrollEnabled, onOpenNotesChat }: Props) {
   const c = isDark ? palette.dark : palette.light;
+  const { user } = useAuth();
+  // The latest note (gate code, short brief from the dispatcher) — so the tech sees it without swiping to Notes
+  const notes = appointment.job.notes || [];
+  const lastNote = notes.length > 0 ? notes[notes.length - 1] : null;
 
   const services = appointment.job.services || [];
   const materials = appointment.job.materials || [];
@@ -187,6 +194,38 @@ export default function WorkTab({ appointment, token, isDark, formatDate, onAddS
           )}
         </SectionCard>
       </Animated.View>
+
+      {/* ═══ LATEST NOTE ═══ */}
+      {lastNote && (
+        <Animated.View entering={FadeInDown.duration(350).delay(40)}>
+          <SectionCard
+            title="Latest Note"
+            icon={{ ios: 'note.text', android: 'note', web: 'note' }}
+            iconColor={c.primary}
+            iconBg={c.primaryMuted}
+            c={c}
+            right={
+              <Pressable onPress={onOpenNotesChat} hitSlop={8} style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: c.primary }}>{notes.length > 1 ? `All notes (${notes.length})` : 'Open'}</Text>
+              </Pressable>
+            }
+          >
+            <View style={styles.notesList}>
+              <SwipeableNote
+                note={lastNote}
+                isSelf={user?.id !== undefined && lastNote.creator?.id === user.id}
+                canDelete={false}
+                onDelete={() => {}}
+                loadingRemove={false}
+                c={c}
+                isDark={isDark}
+                formatDate={formatDate}
+                setScrollEnabled={setScrollEnabled}
+              />
+            </View>
+          </SectionCard>
+        </Animated.View>
+      )}
 
       {/* ═══ INVOICES ═══ */}
       <Animated.View entering={FadeInDown.duration(350).delay(80)}>
