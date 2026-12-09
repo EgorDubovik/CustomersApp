@@ -320,12 +320,6 @@ export default function ConversationScreen() {
                 {loading ? 'Loading…' : title}
               </Text>
             </View>
-            {/* A known customer / colleague: their number under the name (otherwise it's the title) */}
-            {!!conversation && (customer || employee) && !!customerPhone && (
-              <Text style={{ fontSize: 12, color: c.textMuted }} numberOfLines={1}>
-                {formatPhoneNumber(customerPhone)}
-              </Text>
-            )}
             {/* The company number this conversation is on — always in sight (copy: in the title menu) */}
             {!!conversation && !!companyPhone && (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3, alignSelf: 'flex-start', maxWidth: '100%' }}>
