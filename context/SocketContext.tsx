@@ -23,7 +23,9 @@ const SocketContext = createContext<SocketContextType>({ socket: null, connected
  * user:<id> / company:<id> rooms, so appointment events arrive here without subscribing.
  */
 export function SocketProvider({ children }: { children: React.ReactNode }) {
-  const { token } = useAuth();
+  const { token, updateEmployeeStatus } = useAuth();
+  const updateEmployeeStatusRef = useRef(updateEmployeeStatus);
+  updateEmployeeStatusRef.current = updateEmployeeStatus;
   const socketRef = useRef<Socket | null>(null);
   const [socket, setSocket] = useState<Socket | null>(null);
   const [connected, setConnected] = useState(false);
@@ -57,6 +59,11 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     });
     s.on('disconnect', () => setConnected(false));
     s.on('connect_error', (err) => console.log('[socket] connect_error:', err.message));
+    s.on('team_presence_update', (data: { userId: number; status: string }) => {
+      if (data && data.userId != null && typeof data.status === 'string') {
+        updateEmployeeStatusRef.current(Number(data.userId), data.status);
+      }
+    });
 
     // iOS suspends sockets in the background; make sure we come back promptly on foreground
     // instead of waiting for the next scheduled reconnection attempt.

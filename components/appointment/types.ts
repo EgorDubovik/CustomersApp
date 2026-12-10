@@ -107,6 +107,12 @@ export interface IDiscount {
   type: 'amount' | 'percentage';
 }
 
+export interface ITag {
+  id: number;
+  title: string;
+  color: string;
+}
+
 export interface IAppointmentDetails {
   id: number;
   status: number;
@@ -114,8 +120,12 @@ export interface IAppointmentDetails {
   end: string;
   timers: ITimer[];
   techs: ITech[];
+  /** Tags on this appointment only */
+  tags?: ITag[];
   job: {
     id: number;
+    /** Tags on the whole job (every appointment of it) */
+    tags?: ITag[];
     totalAmount: number;
     remainingBalance: number;
     /** Billing computed by the backend: services + materials, tax, minus the discount */

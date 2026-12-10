@@ -26,7 +26,8 @@ interface PaymentModalProps {
   token: string | null;
   isDark: boolean;
   companySettings?: CompanySettings | null;
-  onSuccess: () => void;
+  shouldPromptFinish?: (newRemaining: number) => boolean;
+  onSuccess: (result?: { paidAmount: number; newRemaining: number; totalPaid: number }) => void;
 }
 
 export default function PaymentModal({
@@ -36,6 +37,7 @@ export default function PaymentModal({
   token,
   isDark,
   companySettings,
+  shouldPromptFinish,
   onSuccess,
 }: PaymentModalProps) {
   const c = isDark ? palette.dark : palette.light;
@@ -193,13 +195,21 @@ export default function PaymentModal({
       }
 
       const resData = await response.json();
+      const existingPaid = (appointment.job.payments || []).reduce(
+        (sum, p) => sum + (parseFloat(p.amount) || 0),
+        0,
+      );
+      const totalPaid = Math.round((existingPaid + finalAmount) * 100) / 100;
+      const newRemaining = Math.round(((appointment.job.remainingBalance ?? 0) - finalAmount) * 100) / 100;
+      const willPromptFinish = !!shouldPromptFinish?.(newRemaining);
+
       if (resData.info) {
         Alert.alert('Info', resData.info);
-      } else {
+      } else if (!willPromptFinish) {
         Alert.alert('Success', 'Payment saved successfully.');
       }
       onClose();
-      onSuccess();
+      onSuccess({ paidAmount: finalAmount, newRemaining, totalPaid });
     } catch (err: any) {
       console.error(err);
       Alert.alert('Error', err.message || 'Payment submission failed.');

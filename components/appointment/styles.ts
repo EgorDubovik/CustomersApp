@@ -6,7 +6,6 @@ export const palette = {
   light: {
     bg: '#F0F2F5',
     card: 'rgba(255,255,255,0.92)',
-    actionBar: '#FFFFFF', // solid, a step brighter than cards
     cardBorder: 'rgba(0,0,0,0.06)',
     primary: '#6366F1',
     primaryMuted: 'rgba(99,102,241,0.12)',
@@ -35,7 +34,6 @@ export const palette = {
   dark: {
     bg: '#0F172A',
     card: 'rgba(30,41,59,0.85)',
-    actionBar: '#2A3A52', // solid, a step brighter than cards
     cardBorder: 'rgba(255,255,255,0.06)',
     primary: '#818CF8',
     primaryMuted: 'rgba(129,140,248,0.15)',
@@ -218,51 +216,6 @@ export const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-
-
-
-
-  // ─── Action Row ───────────────────────────────────────────────────
-  actionRow: {
-    flexDirection: 'row',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 8,
-  },
-  bottomActionBar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    borderTopWidth: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -4 },
-    shadowOpacity: 0.12,
-    shadowRadius: 14,
-    elevation: 16,
-  },
-  actionBtn: {
-    flex: 1,
-    height: 44,
-    borderRadius: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    borderWidth: 1.5,
-  },
-  actionBtnCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-  },
-  actionBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
   },
 
   // ─── Timer Banner ─────────────────────────────────────────────────

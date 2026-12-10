@@ -107,11 +107,11 @@ export function PaymentProgressBar({ total, remaining, isDark }: { total: number
   return (
     <View style={{ gap: 8 }}>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-        <Text style={{ fontSize: 12, fontWeight: '600', color: c.success }}>
-          Paid: ${paid.toFixed(2)}
-        </Text>
         <Text style={{ fontSize: 12, fontWeight: '600', color: c.danger }}>
           Due: ${remaining.toFixed(2)}
+        </Text>
+        <Text style={{ fontSize: 12, fontWeight: '600', color: c.success }}>
+          Paid: ${paid.toFixed(2)}
         </Text>
       </View>
       <View style={{ height: 6, borderRadius: 3, backgroundColor: c.inputBg, overflow: 'hidden' }}>

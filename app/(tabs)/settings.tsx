@@ -54,10 +54,12 @@ function SegmentedControl<T>({ options, selectedValue, onSelect }: SegmentedCont
 function SettingRow({
   iconName,
   title,
+  subtitle,
   rightElement,
 }: {
   iconName: any;
   title: string;
+  subtitle?: string;
   rightElement: React.ReactNode;
 }) {
   const colorScheme = useColorScheme();
@@ -77,7 +79,14 @@ function SettingRow({
             tintColor={Colors[colorScheme].tint}
           />
         </View>
-        <Text style={[styles.rowTitle, { color: Colors[colorScheme].text }]}>{title}</Text>
+        <View style={{ flex: 1 }} lightColor="transparent" darkColor="transparent">
+          <Text style={[styles.rowTitle, { color: Colors[colorScheme].text }]}>{title}</Text>
+          {subtitle ? (
+            <Text style={[styles.rowSubtitle, { color: isDark ? '#a1a1aa' : '#64748b' }]}>
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
       </View>
       <View style={styles.rowRight} lightColor="transparent" darkColor="transparent">
         {rightElement}
@@ -225,6 +234,19 @@ export default function SettingsScreen() {
         />
       </SettingSection>
 
+      <SettingSection title="Appointments">
+        <SettingRow
+          iconName={{
+            ios: 'checkmark.circle',
+            android: 'check_circle',
+            web: 'check_circle',
+          }}
+          title="Ask to close appointment after full payment"
+          subtitle="Shows a prompt to finish the appointment once the balance is fully paid"
+          rightElement={notificationSwitch('finishAppointmentPrompt')}
+        />
+      </SettingSection>
+
       <SettingSection title="Account">
         <Pressable
           onPress={handleLogout}
@@ -298,6 +320,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
+    paddingRight: 12,
   },
   iconContainer: {
     width: 32,
@@ -310,6 +333,11 @@ const styles = StyleSheet.create({
   rowTitle: {
     fontSize: 16,
     fontWeight: '500',
+  },
+  rowSubtitle: {
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 2,
   },
   rowRight: {
     flexDirection: 'row',

@@ -9,7 +9,7 @@ import { useColorScheme } from '@/components/useColorScheme';
 import { useRefreshControlKey } from '@/hooks/useRefreshControlKey';
 import ChatAvatar from '@/components/chat/ChatAvatar';
 import TasksSheet from '@/components/chat/TasksSheet';
-import { conversationTitle, listTime, makeNameLookup, messagePreview } from '@/components/chat/helpers';
+import { conversationTitle, directPeer, listTime, makeNameLookup, messagePreview } from '@/components/chat/helpers';
 import { sortConversations } from '@/components/chat/reducer';
 import type { ChatConversation } from '@/components/chat/types';
 import { callsPalette, callsStyles as styles } from '@/components/calls/styles';
@@ -26,6 +26,14 @@ export default function ChatListScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [tasksOpen, setTasksOpen] = useState(false);
   const refreshKey = useRefreshControlKey();
+
+  const presenceById = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const e of companyEmployees) {
+      if (e.status) map.set(Number(e.id), e.status);
+    }
+    return map;
+  }, [companyEmployees]);
 
   const conversations = useMemo(() => {
     const all = sortConversations(state.conversations);
@@ -63,6 +71,8 @@ export default function ChatListScreen() {
 
   const renderItem = ({ item }: { item: ChatConversation }) => {
     const name = makeNameLookup(item.members, companyEmployees, myUserId);
+    const peer = item.type === 'direct' ? directPeer(item, myUserId) : undefined;
+    const peerPresence = peer?.active ? presenceById.get(Number(peer.id)) : undefined;
     const last = item.last_message;
     const author = item.type === 'group' && last && last.type !== 'system' && last.sender_id != null ? `${name(last.sender_id)}: ` : last?.sender_id === myUserId ? 'You: ' : '';
     const unread = item.unread_count > 0;
@@ -71,7 +81,7 @@ export default function ChatListScreen() {
         onPress={() => router.push(`/chat/${item.id}` as any)}
         style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: pressed ? c.inputBg : 'transparent' })}
       >
-        <ChatAvatar conversation={item} myUserId={myUserId} tint={c.primary} />
+        <ChatAvatar conversation={item} myUserId={myUserId} tint={c.primary} presence={peerPresence} ringColor={c.bg} />
         <View style={{ flex: 1, minWidth: 0, borderBottomWidth: 1, borderBottomColor: c.divider, paddingBottom: 10, marginBottom: -10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <Text style={{ flex: 1, fontSize: 16, fontWeight: unread ? '800' : '700', color: c.text }} numberOfLines={1}>

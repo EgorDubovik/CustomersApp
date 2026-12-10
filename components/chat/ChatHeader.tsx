@@ -9,6 +9,7 @@ interface Props {
   c: { card: string; cardBorder: string; inputBg: string; text: string; textMuted: string };
   title: string;
   subtitle?: string;
+  subtitleColor?: string;
   /** Avatar or icon before the title */
   leading?: React.ReactNode;
   onTitlePress?: () => void;
@@ -18,7 +19,7 @@ interface Props {
 }
 
 /** Header of the chat screens — same look as the SMS conversation header. */
-export default function ChatHeader({ c, title, subtitle, leading, onTitlePress, right, onBack }: Props) {
+export default function ChatHeader({ c, title, subtitle, subtitleColor, leading, onTitlePress, right, onBack }: Props) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   return (
@@ -38,7 +39,7 @@ export default function ChatHeader({ c, title, subtitle, leading, onTitlePress, 
               {title}
             </Text>
             {!!subtitle && (
-              <Text style={{ fontSize: 12, color: c.textMuted }} numberOfLines={1}>
+              <Text style={{ fontSize: 12, color: subtitleColor ?? c.textMuted }} numberOfLines={1}>
                 {subtitle}
               </Text>
             )}

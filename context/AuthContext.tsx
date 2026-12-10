@@ -36,6 +36,8 @@ export interface CompanyService {
   price: string;
 }
 
+export type EmployeePresence = 'online' | 'away' | 'on-call' | 'offline';
+
 export interface CompanyEmployee {
   id: number;
   name: string;
@@ -44,6 +46,8 @@ export interface CompanyEmployee {
   phone?: string | null;
   active?: number;
   roles_ids?: number[];
+  /** Live presence from initial-data + team_presence_update socket event */
+  status?: EmployeePresence | string;
 }
 
 export interface CompanyTag {
@@ -94,6 +98,8 @@ interface AuthContextType {
   fetchInitialData: (token: string) => Promise<void>;
   /** Saves one user setting (POST /profile/update-settings); resolves false if the server refused */
   updateUserSetting: (key: string, value: string) => Promise<boolean>;
+  /** Applies a live team_presence_update event to companyEmployees */
+  updateEmployeeStatus: (userId: number, status: string) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -148,6 +154,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             phone: e.phone ?? null,
             active: e.active,
             roles_ids: e.roles_ids,
+            status: e.status ?? 'offline',
           }));
           setCompanyEmployees(employees);
           await storage.setItem('company_employees', JSON.stringify(employees));
@@ -377,12 +384,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const updateEmployeeStatus = (userId: number, status: string) => {
+    setCompanyEmployees((prev) => {
+      let changed = false;
+      const next = prev.map((e) => {
+        if (Number(e.id) !== Number(userId) || e.status === status) return e;
+        changed = true;
+        return { ...e, status };
+      });
+      return changed ? next : prev;
+    });
+  };
+
   // Role ids: 1 admin, 2 technician, 3 dispatcher (nestjs/src/auth/enums/role.enum.ts)
   const isStaff = !!user?.roles_ids?.some((r) => r === 1 || r === 3);
 
   return (
     <AuthContext.Provider
-      value={{ token, user, isLoading, companySettings, companyServices, companyTags, companyEmployees, companyPhones, smsDlcApproved, isStaff, callsUnread, setCallsUnread, mentionsUnread, setMentionsUnread, mentionableUserIds, login, logout, fetchInitialData, updateUserSetting }}
+      value={{ token, user, isLoading, companySettings, companyServices, companyTags, companyEmployees, companyPhones, smsDlcApproved, isStaff, callsUnread, setCallsUnread, mentionsUnread, setMentionsUnread, mentionableUserIds, login, logout, fetchInitialData, updateUserSetting, updateEmployeeStatus }}
     >
       {children}
     </AuthContext.Provider>

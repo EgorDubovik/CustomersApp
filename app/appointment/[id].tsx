@@ -26,9 +26,12 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { FadeInDown, runOnJS, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 // Subcomponents and Assets
-import { PulsingDot } from '@/components/appointment/AppointmentUI';
+import { PulsingDot, SwipeableNote } from '@/components/appointment/AppointmentUI';
+import AppointmentActionBar from '@/components/appointment/AppointmentActionBar';
+import OnMyWayPopover from '@/components/appointment/OnMyWayPopover';
 import AppointmentTabBar, { TabDef } from '@/components/appointment/tabs/AppointmentTabBar';
 import ChatEntityButton from '@/components/chat/ChatEntityButton';
+import TagsModal from '@/components/appointment/TagsModal';
 import InfoTab from '@/components/appointment/tabs/InfoTab';
 import NotesTab from '@/components/appointment/tabs/NotesTab';
 import PhotosTab from '@/components/appointment/tabs/PhotosTab';
@@ -38,11 +41,12 @@ import EditTimeModal from '@/components/appointment/EditTimeModal';
 import JobHistoryModal from '@/components/appointment/JobHistoryModal';
 import NotesChatModal from '@/components/appointment/NotesChatModal';
 import PaymentModal from '@/components/appointment/PaymentModal';
+import FinishAppointmentModal from '@/components/appointment/FinishAppointmentModal';
 import ServiceModal from '@/components/appointment/ServiceModal';
 import TimerHistoryModal from '@/components/appointment/TimerHistoryModal';
 
 import { palette, styles } from '@/components/appointment/styles';
-import { AppointmentTabKey, IAppointmentDetails, IService } from '@/components/appointment/types';
+import { AppointmentTabKey, IAppointmentDetails, IService, ITag } from '@/components/appointment/types';
 import { buildStaticMapUrl } from '@/components/appointment/staticMap';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -108,6 +112,10 @@ export default function AppointmentDetailsScreen() {
   const [editTimeModalVisible, setEditTimeModalVisible] = useState(false);
   const [serviceModalVisible, setServiceModalVisible] = useState(false);
   const [notesModalVisible, setNotesModalVisible] = useState(false);
+  const [tagsModalVisible, setTagsModalVisible] = useState(false);
+  const [onMyWayMenuVisible, setOnMyWayMenuVisible] = useState(false);
+  const [finishPromptVisible, setFinishPromptVisible] = useState(false);
+  const [finishPromptTotalPaid, setFinishPromptTotalPaid] = useState(0);
 
   // Active Timer State
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
@@ -244,6 +252,16 @@ export default function AppointmentDetailsScreen() {
         .onFinalize(pullOnFinalize),
     [maxPull],
   );
+
+  // Tags: on the whole job + on this appointment only (same split as the web); a tag on both shows once
+  const jobTags = useMemo(() => appointment?.job?.tags ?? [], [appointment?.job?.tags]);
+  const appointmentTags = useMemo(() => appointment?.tags ?? [], [appointment?.tags]);
+  const effectiveTags = useMemo(() => {
+    const map = new Map<number, ITag & { apptOnly: boolean }>();
+    jobTags.forEach((t) => map.set(t.id, { ...t, apptOnly: false }));
+    appointmentTags.forEach((t) => map.has(t.id) || map.set(t.id, { ...t, apptOnly: true }));
+    return Array.from(map.values());
+  }, [jobTags, appointmentTags]);
 
   // Back / chat float above the hero: they scroll away with it but ignore the pull
   const heroTopButtonsStyle = useAnimatedStyle(() => ({
@@ -397,18 +415,21 @@ export default function AppointmentDetailsScreen() {
     };
   }, [appointment]);
 
-  // Status Update Flow
-  const updateAppointmentStatus = async (withSms: boolean) => {
-    if (statusLoading || !appointment) return;
+  // Status Update Flow (targetStatus sets a specific status directly, e.g. 2 = Finished)
+  const updateAppointmentStatus = async (withSms: boolean, targetStatus?: number): Promise<boolean> => {
+    if (statusLoading || !appointment) return false;
     setStatusLoading(true);
     try {
+      const payload: { send_text: number; status?: number } = { send_text: withSms ? 1 : 0 };
+      if (targetStatus !== undefined) payload.status = targetStatus;
+
       const response = await fetch(`${API_URL}/appointments/status/${appointment.id}`, {
         method: 'PUT',
         headers: {
           'Authorization': `Bearer ${token}`,
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ send_text: withSms ? 1 : 0 }),
+        body: JSON.stringify(payload),
       });
 
       if (!response.ok) {
@@ -416,9 +437,11 @@ export default function AppointmentDetailsScreen() {
       }
 
       await fetchDetails(true);
+      return true;
     } catch (err: any) {
       console.error(err);
       Alert.alert('Error', err.message || 'Failed to update status.');
+      return false;
     } finally {
       setStatusLoading(false);
     }
@@ -427,15 +450,7 @@ export default function AppointmentDetailsScreen() {
   const handleStatusPress = () => {
     if (!appointment) return;
     if (appointment.status === 0) {
-      Alert.alert(
-        'On My Way',
-        'Do you want to send a text notification to the client?',
-        [
-          { text: 'Send SMS', onPress: () => updateAppointmentStatus(true) },
-          { text: 'Just Update Status', onPress: () => updateAppointmentStatus(false) },
-          { text: 'Cancel', style: 'cancel' },
-        ]
-      );
+      setOnMyWayMenuVisible(true);
     } else {
       updateAppointmentStatus(false);
     }
@@ -615,6 +630,8 @@ export default function AppointmentDetailsScreen() {
   const currentStatus = statusConfig[appointment.status] || statusConfig[0];
   const customer = appointment.job.customer;
   const customerName = customer?.name || 'Unknown Client';
+  const notes = appointment.job.notes || [];
+  const lastNote = notes.length > 0 ? notes[notes.length - 1] : null;
 
   const heroMapUrl = heroHeight
     ? buildStaticMapUrl({
@@ -742,7 +759,7 @@ export default function AppointmentDetailsScreen() {
                 </View>
               </Animated.View>
 
-              <View style={{ backgroundColor: c.bg, paddingBottom: 12 }}>
+              <View style={{ backgroundColor: c.bg, paddingBottom: lastNote ? 4 : 12 }}>
                 {/* ═══ VISIT CARD: where → when → reschedule / new visit ══════════════════ */}
                 <View style={[styles.visitCard, { backgroundColor: c.card, borderColor: c.cardBorder }]}>
                   {appointment.job.address?.full && (
@@ -870,6 +887,44 @@ export default function AppointmentDetailsScreen() {
                   </Animated.View>
                 )}
 
+                {/* ═══ LATEST NOTE ═══════════════════════════════════════════════════════ */}
+                {lastNote && (
+                  <Animated.View entering={FadeInDown.duration(350).delay(150)} style={{ paddingHorizontal: 18, marginTop: 14 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                        <SymbolView name={{ ios: 'note.text', android: 'note', web: 'note' }} size={12} tintColor={c.textMuted} />
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: c.textMuted, textTransform: 'uppercase', letterSpacing: 0.6 }}>
+                          Latest Note
+                        </Text>
+                      </View>
+                      <Pressable
+                        onPress={() => {
+                          setFocusNotesInput(false);
+                          setNotesModalVisible(true);
+                        }}
+                        hitSlop={8}
+                        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 3, opacity: pressed ? 0.6 : 1 })}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '600', color: c.primary }}>
+                          {notes.length > 1 ? `All notes (${notes.length})` : 'Open'}
+                        </Text>
+                        <SymbolView name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={10} tintColor={c.primary} />
+                      </Pressable>
+                    </View>
+                    <SwipeableNote
+                      note={lastNote}
+                      isSelf={user?.id !== undefined && lastNote.creator?.id === user.id}
+                      canDelete={false}
+                      onDelete={() => {}}
+                      loadingRemove={false}
+                      c={c}
+                      isDark={isDark}
+                      formatDate={formatDate}
+                      setScrollEnabled={setScrollEnabled}
+                    />
+                  </Animated.View>
+                )}
+
               </View>
             </View>
 
@@ -901,10 +956,6 @@ export default function AppointmentDetailsScreen() {
                     onEditService={handleOpenEditService}
                     onRefresh={() => fetchDetails(true)}
                     setScrollEnabled={setScrollEnabled}
-                    onOpenNotesChat={() => {
-                      setFocusNotesInput(false);
-                      setNotesModalVisible(true);
-                    }}
                   />
                 </View>
               </View>
@@ -957,6 +1008,35 @@ export default function AppointmentDetailsScreen() {
             tintColor="#ffffff"
           />
         </Pressable>
+        {/* Tags of the job + this appointment; a tap opens the tag picker */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={{ flex: 1, marginHorizontal: 10 }}
+          contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center', gap: 6, minHeight: 36 }}
+        >
+          {effectiveTags.length === 0 ? (
+            <Pressable
+              onPress={() => setTagsModalVisible(true)}
+              hitSlop={6}
+              style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 4, height: 28, paddingHorizontal: 12, borderRadius: 14, backgroundColor: heroBtnBg, opacity: pressed ? 0.7 : 1 })}
+            >
+              <SymbolView name={{ ios: 'tag', android: 'sell', web: 'sell' }} size={12} tintColor="#ffffff" />
+              <Text style={{ fontSize: 12, fontWeight: '700', color: '#ffffff' }}>Add tag</Text>
+            </Pressable>
+          ) : (
+            effectiveTags.map((tag) => (
+              <Pressable
+                key={tag.id}
+                onPress={() => setTagsModalVisible(true)}
+                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 4, height: 28, paddingHorizontal: 10, borderRadius: 14, backgroundColor: tag.color || c.primary, opacity: pressed ? 0.7 : 1 })}
+              >
+                {tag.apptOnly && <SymbolView name={{ ios: 'calendar', android: 'event', web: 'event' }} size={11} tintColor="#ffffff" />}
+                <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '700', color: '#ffffff' }}>{tag.title}</Text>
+              </Pressable>
+            ))
+          )}
+        </ScrollView>
         <ChatEntityButton
           entity={{ type: 'appointment', id: appointment.id }}
           suggestedUserIds={appointment.techs?.map((t) => t.id) ?? []}
@@ -965,83 +1045,35 @@ export default function AppointmentDetailsScreen() {
         />
       </Animated.View>
 
-      <View
-        style={[styles.bottomActionBar, { backgroundColor: c.actionBar, borderTopColor: c.cardBorder, paddingBottom: Math.max(insets.bottom, 12) }]}
-        onLayout={(e) => setActionBarHeight(Math.round(e.nativeEvent.layout.height))}
-      >
-        {/* ═══ ACTION BUTTONS (fixed bottom bar) ═══════════════════════════════════ */}
-        <Animated.View entering={FadeInDown.duration(500).delay(100)} style={styles.actionRow}>
-          {/* Status Action Button */}
-          <Pressable
-            onPress={handleStatusPress}
-            disabled={statusLoading}
-            style={({ pressed }) => [
-              styles.actionBtn,
-              {
-                flex: 2, // the main action of the screen gets the most room
-                // Solid button: the border just matches the fill
-                backgroundColor: appointment.status === 2 ? c.inputBg : c.primary,
-                borderColor: appointment.status === 2 ? c.inputBg : c.primary,
-              },
-              pressed && { transform: [{ scale: 0.96 }] },
-            ]}
-          >
-            {statusLoading ? (
-              <ActivityIndicator size="small" color={appointment.status === 2 ? c.text : '#ffffff'} />
-            ) : (
-              <>
-                <SymbolView name={currentStatus.icon} size={16} tintColor={appointment.status === 2 ? c.text : '#ffffff'} />
-                <Text style={[styles.actionBtnText, { color: appointment.status === 2 ? c.text : '#ffffff' }]}>
-                  {currentStatus.action}
-                </Text>
-              </>
-            )}
-          </Pressable>
+      <AppointmentActionBar
+        status={appointment.status}
+        statusActionLabel={currentStatus.action}
+        statusIcon={currentStatus.icon}
+        statusLoading={statusLoading}
+        onStatusPress={handleStatusPress}
+        showTimer={appointment.status === 1 && companySettings?.timerEnabled === 'true'}
+        isTimerRunning={!!isTimerRunning}
+        timerLoading={timerLoading}
+        onToggleTimer={handleToggleTimer}
+        onPayPress={() => setPayModalVisible(true)}
+        isDark={isDark}
+        bottomInset={insets.bottom}
+        onHeightChange={setActionBarHeight}
+      />
 
-          {/* Timer Button (only when active) */}
-          {appointment.status === 1 && companySettings?.timerEnabled === 'true' && (
-            <Pressable
-              onPress={handleToggleTimer}
-              disabled={timerLoading}
-              style={({ pressed }) => [
-                styles.actionBtnCircle,
-                {
-                  backgroundColor: isTimerRunning ? c.dangerMuted : c.successMuted,
-                  borderColor: isTimerRunning ? c.danger : c.success,
-                },
-                pressed && { transform: [{ scale: 0.92 }] },
-              ]}
-            >
-              {timerLoading ? (
-                <ActivityIndicator size="small" color={isTimerRunning ? c.danger : c.success} />
-              ) : (
-                <SymbolView
-                  name={isTimerRunning ? { ios: 'pause.fill', android: 'pause', web: 'pause' } : { ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' }}
-                  size={18}
-                  tintColor={isTimerRunning ? c.danger : c.success}
-                />
-              )}
-            </Pressable>
-          )}
-
-          {/* Pay Button */}
-          <Pressable
-            onPress={() => setPayModalVisible(true)}
-            style={({ pressed }) => [
-              styles.actionBtn,
-              { backgroundColor: c.success, borderColor: c.success },
-              pressed && { transform: [{ scale: 0.96 }] },
-            ]}
-          >
-            <SymbolView
-              name={{ ios: 'creditcard.fill', android: 'credit_card', web: 'credit_card' }}
-              size={14}
-              tintColor="#ffffff"
-            />
-            <Text style={[styles.actionBtnText, { color: '#ffffff' }]}>Pay</Text>
-          </Pressable>
-        </Animated.View>
-      </View>
+      <OnMyWayPopover
+        visible={onMyWayMenuVisible}
+        onClose={() => setOnMyWayMenuVisible(false)}
+        onSelect={(withSms) => {
+          setOnMyWayMenuVisible(false);
+          updateAppointmentStatus(withSms);
+        }}
+        customerName={customer?.name}
+        customerPhone={customer?.phone}
+        bottomOffset={actionBarHeight + 4}
+        maxWidth={pageWidth - 32}
+        isDark={isDark}
+      />
 
       {/* ═══ MODAL COMPONENTS ══════════════════════════════════════════════════ */}
 
@@ -1062,7 +1094,40 @@ export default function AppointmentDetailsScreen() {
         token={token}
         isDark={isDark}
         companySettings={companySettings}
-        onSuccess={() => fetchDetails(true)}
+        shouldPromptFinish={(newRemaining) =>
+          newRemaining <= 0 &&
+          appointment.status !== 2 &&
+          user?.settings?.finishAppointmentPrompt !== 'false'
+        }
+        onSuccess={(result) => {
+          fetchDetails(true);
+          if (
+            result &&
+            result.newRemaining <= 0 &&
+            appointment.status !== 2 &&
+            user?.settings?.finishAppointmentPrompt !== 'false'
+          ) {
+            setFinishPromptTotalPaid(result.totalPaid);
+            // Let the payment modal finish dismissing before presenting the next Modal on iOS
+            setTimeout(() => setFinishPromptVisible(true), 320);
+          }
+        }}
+      />
+
+      {/* MODAL 2B: Prompt to finish appointment after full payment */}
+      <FinishAppointmentModal
+        visible={finishPromptVisible}
+        onClose={() => {
+          if (!statusLoading) setFinishPromptVisible(false);
+        }}
+        onConfirm={async () => {
+          const ok = await updateAppointmentStatus(false, 2);
+          if (ok) setFinishPromptVisible(false);
+        }}
+        isLoading={statusLoading}
+        totalPaid={finishPromptTotalPaid}
+        isDark={isDark}
+        bottomInset={insets.bottom}
       />
 
       {/* MODAL 3: Timer History */}
@@ -1092,6 +1157,17 @@ export default function AppointmentDetailsScreen() {
         appointment={appointment}
         token={token}
         companyServices={companyServices || []}
+        isDark={isDark}
+        onSuccess={() => fetchDetails(true)}
+      />
+
+      <TagsModal
+        visible={tagsModalVisible}
+        onClose={() => setTagsModalVisible(false)}
+        appointmentId={appointment.id}
+        jobTags={jobTags}
+        appointmentTags={appointmentTags}
+        token={token}
         isDark={isDark}
         onSuccess={() => fetchDetails(true)}
       />

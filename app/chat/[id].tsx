@@ -7,7 +7,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useChat } from '@/context/ChatContext';
 import { useToast } from '@/context/ToastContext';
 import { useColorScheme } from '@/components/useColorScheme';
-import ChatAvatar from '@/components/chat/ChatAvatar';
+import ChatAvatar, { presenceDotColor, presenceLabel } from '@/components/chat/ChatAvatar';
 import ChatComposer from '@/components/chat/ChatComposer';
 import ChatHeader from '@/components/chat/ChatHeader';
 import MessageItem, { HIGHLIGHT_FADE_MS } from '@/components/chat/MessageItem';
@@ -224,12 +224,26 @@ export default function ChatThreadScreen() {
   }
 
   const peer = conversation?.type === 'direct' ? directPeer(conversation, myUserId) : undefined;
+  const peerPresence = peer?.active ? companyEmployees.find((e) => Number(e.id) === Number(peer.id))?.status : undefined;
   const typingText = typingIds.length
     ? conversation?.type === 'group'
       ? `${typingIds.map((id) => name(id)).join(', ')} ${typingIds.length > 1 ? 'are' : 'is'} typing…`
       : 'typing…'
     : '';
-  const subtitle = typingText || (conversation?.type === 'group' ? `${conversation.members.length} members` : peer && !peer.active ? 'deactivated' : '');
+  const subtitle =
+    typingText ||
+    (conversation?.type === 'group'
+      ? `${conversation.members.length} members`
+      : peer && !peer.active
+        ? 'deactivated'
+        : peer
+          ? presenceLabel(peerPresence)
+          : '');
+  const subtitleColor = typingText
+    ? c.primary
+    : peer?.active
+      ? (presenceDotColor(peerPresence) ?? c.textMuted)
+      : c.textMuted;
   const disabledReason = peer && !peer.active ? 'You can no longer write here' : undefined;
   const pinnedTask = conversation?.pinned_task;
   const dismissedPinnedId = state.dismissedPinnedTaskIds[conversationId];
@@ -274,7 +288,8 @@ export default function ChatThreadScreen() {
         c={c}
         title={conversation ? conversationTitle(conversation, myUserId) : 'Loading…'}
         subtitle={subtitle}
-        leading={conversation ? <ChatAvatar conversation={conversation} myUserId={myUserId} size={34} tint={c.primary} /> : undefined}
+        subtitleColor={subtitleColor}
+        leading={conversation ? <ChatAvatar conversation={conversation} myUserId={myUserId} size={34} tint={c.primary} presence={peerPresence} ringColor={c.card} /> : undefined}
         onTitlePress={conversation?.type === 'group' ? () => router.push(`/chat/info/${conversationId}` as any) : undefined}
         onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/chat' as any))}
         right={
