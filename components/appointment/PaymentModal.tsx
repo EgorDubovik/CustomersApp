@@ -44,6 +44,7 @@ export default function PaymentModal({
   const [payAmount, setPayAmount] = useState('0');
   const [selectedPaymentType, setSelectedPaymentType] = useState<number>(1); // 1 = Credit, 2 = Cash, 3 = Check, 4 = Transfer
   const [selectedTransferMethod, setSelectedTransferMethod] = useState<'zelle' | 'venmo'>('zelle');
+  const [liveQrCodes, setLiveQrCodes] = useState<{ zelleQrCode?: string; venmoQrCode?: string } | null>(null);
   const [sendInvoice, setSendInvoice] = useState(true);
   const [allSignatureLines, setAllSignatureLines] = useState<Point[][]>([]);
   const [currentSignatureLine, setCurrentSignatureLine] = useState<Point[]>([]);
@@ -61,6 +62,34 @@ export default function PaymentModal({
       setSelectedTransferMethod('zelle');
     }
   }, [visible, appointment]);
+
+  // Обновляем QR-коды с сервера при открытии модалки, чтобы новые коды появлялись без перезапуска приложения
+  useEffect(() => {
+    if (!visible || !token) return;
+    let cancelled = false;
+
+    fetch(`${API_URL}/company/settings/payment-qr`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/json',
+      },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        setLiveQrCodes({
+          zelleQrCode: data.zelleQrCode || '',
+          venmoQrCode: data.venmoQrCode || '',
+        });
+      })
+      .catch(() => {
+        // Если сеть недоступна, используем закешированные companySettings из initial-data
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, token]);
 
   // Touch Signature Canvas Handlers
   const onSignatureTouchStart = (e: GestureResponderEvent) => {
@@ -386,8 +415,8 @@ export default function PaymentModal({
                     const label = selectedTransferMethod === 'zelle' ? 'Zelle' : 'Venmo';
                     const qrUrl =
                       selectedTransferMethod === 'zelle'
-                        ? companySettings?.zelleQrCode
-                        : companySettings?.venmoQrCode;
+                        ? (liveQrCodes?.zelleQrCode ?? companySettings?.zelleQrCode)
+                        : (liveQrCodes?.venmoQrCode ?? companySettings?.venmoQrCode);
                     return (
                       <View
                         style={{
