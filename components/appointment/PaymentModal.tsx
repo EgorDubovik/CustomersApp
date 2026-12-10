@@ -11,9 +11,11 @@ import {
   KeyboardAvoidingView,
   GestureResponderEvent,
   Alert,
+  Image,
 } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import { API_URL } from '@/constants/Config';
+import { CompanySettings } from '@/context/AuthContext';
 import { IAppointmentDetails, Point } from './types';
 import { palette, styles } from './styles';
 
@@ -23,6 +25,7 @@ interface PaymentModalProps {
   appointment: IAppointmentDetails | null;
   token: string | null;
   isDark: boolean;
+  companySettings?: CompanySettings | null;
   onSuccess: () => void;
 }
 
@@ -32,6 +35,7 @@ export default function PaymentModal({
   appointment,
   token,
   isDark,
+  companySettings,
   onSuccess,
 }: PaymentModalProps) {
   const c = isDark ? palette.dark : palette.light;
@@ -39,18 +43,22 @@ export default function PaymentModal({
   // Local States
   const [payAmount, setPayAmount] = useState('0');
   const [selectedPaymentType, setSelectedPaymentType] = useState<number>(1); // 1 = Credit, 2 = Cash, 3 = Check, 4 = Transfer
+  const [selectedTransferMethod, setSelectedTransferMethod] = useState<'zelle' | 'venmo' | null>(null);
   const [sendInvoice, setSendInvoice] = useState(true);
   const [allSignatureLines, setAllSignatureLines] = useState<Point[][]>([]);
   const [currentSignatureLine, setCurrentSignatureLine] = useState<Point[]>([]);
   const [payScrollEnabled, setPayScrollEnabled] = useState(true);
   const [payLoading, setPayLoading] = useState(false);
 
-  // Initialize remaining balance when opening
+  // Initialize remaining balance when opening and reset transfer selection
   useEffect(() => {
     if (visible && appointment?.job) {
       setPayAmount((appointment.job.remainingBalance || 0).toString());
       setAllSignatureLines([]);
       setCurrentSignatureLine([]);
+    }
+    if (!visible) {
+      setSelectedTransferMethod(null);
     }
   }, [visible, appointment]);
 
@@ -278,7 +286,10 @@ export default function PaymentModal({
                   return (
                     <Pressable
                       key={type.id}
-                      onPress={() => setSelectedPaymentType(type.id)}
+                      onPress={() => {
+                        setSelectedPaymentType(type.id);
+                        if (type.id !== 4) setSelectedTransferMethod(null);
+                      }}
                       style={[styles.methodTab, isSel && { backgroundColor: c.primary }]}
                     >
                       <Text
@@ -333,6 +344,95 @@ export default function PaymentModal({
                       </View>
                     )}
                   </View>
+                </View>
+              )}
+
+              {/* Transfer QR codes (Zelle / Venmo) */}
+              {selectedPaymentType === 4 && (
+                <View style={{ gap: 12, marginBottom: 16 }}>
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    {(['zelle', 'venmo'] as const).map((method) => {
+                      const isSel = selectedTransferMethod === method;
+                      const label = method === 'zelle' ? 'Zelle' : 'Venmo';
+                      return (
+                        <Pressable
+                          key={method}
+                          onPress={() => setSelectedTransferMethod(method)}
+                          style={{
+                            flex: 1,
+                            paddingVertical: 10,
+                            borderRadius: 10,
+                            alignItems: 'center',
+                            borderWidth: 1,
+                            borderColor: isSel ? c.primary : c.cardBorder,
+                            backgroundColor: isSel ? c.primary : c.inputBg,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 13,
+                              fontWeight: '700',
+                              color: isSel ? '#ffffff' : c.text,
+                            }}
+                          >
+                            {label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  {selectedTransferMethod && (() => {
+                    const label = selectedTransferMethod === 'zelle' ? 'Zelle' : 'Venmo';
+                    const qrUrl =
+                      selectedTransferMethod === 'zelle'
+                        ? companySettings?.zelleQrCode
+                        : companySettings?.venmoQrCode;
+                    return (
+                      <View
+                        style={{
+                          alignItems: 'center',
+                          padding: 14,
+                          borderRadius: 12,
+                          borderWidth: 1,
+                          borderColor: c.cardBorder,
+                          backgroundColor: c.inputBg,
+                        }}
+                      >
+                        {qrUrl ? (
+                          <>
+                            <Text
+                              style={{
+                                fontSize: 13,
+                                fontWeight: '700',
+                                color: c.text,
+                                marginBottom: 10,
+                              }}
+                            >
+                              Scan to pay with {label}
+                            </Text>
+                            <View
+                              style={{
+                                backgroundColor: '#FFFFFF',
+                                borderRadius: 12,
+                                padding: 12,
+                              }}
+                            >
+                              <Image
+                                source={{ uri: qrUrl }}
+                                resizeMode="contain"
+                                style={{ width: 220, height: 220 }}
+                              />
+                            </View>
+                          </>
+                        ) : (
+                          <Text style={{ fontSize: 12, color: c.textMuted, textAlign: 'center' }}>
+                            No {label} QR code uploaded yet. Add it in Settings → Payments.
+                          </Text>
+                        )}
+                      </View>
+                    );
+                  })()}
                 </View>
               )}
 

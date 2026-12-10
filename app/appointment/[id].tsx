@@ -1061,6 +1061,7 @@ export default function AppointmentDetailsScreen() {
         appointment={appointment}
         token={token}
         isDark={isDark}
+        companySettings={companySettings}
         onSuccess={() => fetchDetails(true)}
       />
 

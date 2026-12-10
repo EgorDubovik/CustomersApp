@@ -24,6 +24,8 @@ export interface User {
 
 export interface CompanySettings {
   timerEnabled?: string;
+  zelleQrCode?: string;
+  venmoQrCode?: string;
   [key: string]: any;
 }
 
