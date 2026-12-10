@@ -6,20 +6,19 @@ import {
   Text,
   TextInput,
   FlatList,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
-  Linking,
   RefreshControl,
 } from 'react-native';
-import { Tabs, useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/context/AuthContext';
 import { API_URL } from '@/constants/Config';
 import { useColorScheme } from '@/components/useColorScheme';
 import { useRefreshControlKey } from '@/hooks/useRefreshControlKey';
-import Colors from '@/constants/Colors';
+import { callsPalette, callsStyles } from '@/components/calls/styles';
 
 interface ICustomer {
   id: number;
@@ -94,9 +93,10 @@ const getRelativeTime = (dateString?: string) => {
 export default function CustomersScreen() {
   const { token } = useAuth();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
-  const themeStyles = isDark ? darkStyles : lightStyles;
+  const c = isDark ? callsPalette.dark : callsPalette.light;
 
   const [customers, setCustomers] = useState<ICustomer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -201,9 +201,8 @@ export default function CustomersScreen() {
         onPress={() => router.push(`/customer/${item.id}`)}
         style={({ pressed }) => [
           styles.card,
-          themeStyles.cardBg,
-          themeStyles.cardBorder,
-          pressed && { opacity: 0.85, transform: [{ scale: 0.98 }] }
+          { backgroundColor: c.card, borderWidth: 1, borderColor: c.cardBorder },
+          pressed && { opacity: 0.85, transform: [{ scale: 0.98 }] },
         ]}
       >
         <View style={styles.cardHeader}>
@@ -217,18 +216,18 @@ export default function CustomersScreen() {
           </LinearGradient>
           
           <View style={styles.headerInfo}>
-            <Text style={[styles.cardTitle, themeStyles.textTitle]} numberOfLines={1} ellipsizeMode="tail">
+            <Text style={[styles.cardTitle, { color: c.text }]} numberOfLines={1} ellipsizeMode="tail">
               {item.name}
             </Text>
             
             {item.phone ? (
               <View style={styles.infoRow}>
-                <SymbolView 
-                  name={{ ios: 'phone.fill', android: 'phone', web: 'phone' }} 
-                  size={12} 
-                  tintColor={isDark ? '#888ea8' : '#515365'} 
+                <SymbolView
+                  name={{ ios: 'phone.fill', android: 'phone', web: 'phone' }}
+                  size={12}
+                  tintColor={c.textMuted}
                 />
-                <Text style={[styles.infoText, themeStyles.textMuted]} numberOfLines={1}>
+                <Text style={[styles.infoText, { color: c.textMuted }]} numberOfLines={1}>
                   {item.phone}
                 </Text>
               </View>
@@ -236,12 +235,12 @@ export default function CustomersScreen() {
 
             {item.email ? (
               <View style={styles.infoRow}>
-                <SymbolView 
-                  name={{ ios: 'envelope.fill', android: 'email', web: 'email' }} 
-                  size={12} 
-                  tintColor={isDark ? '#888ea8' : '#515365'} 
+                <SymbolView
+                  name={{ ios: 'envelope.fill', android: 'email', web: 'email' }}
+                  size={12}
+                  tintColor={c.textMuted}
                 />
-                <Text style={[styles.infoText, themeStyles.textMuted]} numberOfLines={1}>
+                <Text style={[styles.infoText, { color: c.textMuted }]} numberOfLines={1}>
                   {item.email}
                 </Text>
               </View>
@@ -251,12 +250,12 @@ export default function CustomersScreen() {
 
         {item.addresses && item.addresses.length > 0 && item.addresses[0]?.full ? (
           <View style={styles.addressContainer}>
-            <SymbolView 
-              name={{ ios: 'mappin.and.ellipse', android: 'location_on', web: 'location_on' }} 
-              size={12} 
-              tintColor={isDark ? '#888ea8' : '#515365'} 
+            <SymbolView
+              name={{ ios: 'mappin.and.ellipse', android: 'location_on', web: 'location_on' }}
+              size={12}
+              tintColor={c.textMuted}
             />
-            <Text style={[styles.addressText, themeStyles.textMuted]} numberOfLines={2}>
+            <Text style={[styles.addressText, { color: c.textMuted }]} numberOfLines={2}>
               {item.addresses[0].full}
             </Text>
           </View>
@@ -264,7 +263,7 @@ export default function CustomersScreen() {
 
         {relativeTime ? (
           <View style={styles.cardFooter}>
-            <Text style={[styles.timeText, themeStyles.textTimeMuted]}>
+            <Text style={[styles.timeText, { color: c.textFaint }]}>
               Created {relativeTime.toLowerCase()}
             </Text>
           </View>
@@ -274,52 +273,61 @@ export default function CustomersScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={[styles.container, themeStyles.bg]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      keyboardVerticalOffset={90}
-    >
-      <Tabs.Screen
-        options={{
-          title: 'Customers',
-          headerTitleStyle: {
-            fontWeight: '800',
-            fontSize: 18,
-          },
-          headerRight: () => (
-            <Pressable
-              onPress={() => router.push('/customer/create')}
-              style={({ pressed }) => [{ marginRight: 16, opacity: pressed ? 0.6 : 1 }]}
-            >
-              <SymbolView
-                name={{ ios: 'plus', android: 'add', web: 'add' }}
-                size={24}
-                tintColor={Colors[colorScheme].tint}
-              />
+    <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: insets.top }}>
+      {/* Header + search (unified with Calls & Chat) */}
+      <View style={callsStyles.searchWrap}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+          <Text style={{ fontSize: 26, fontWeight: '800', color: c.text }}>Customers</Text>
+          <Pressable
+            onPress={() => router.push('/customer/create')}
+            hitSlop={8}
+            accessibilityLabel="Add customer"
+            style={({ pressed }) => [callsStyles.headerIconBtn, { backgroundColor: c.primary }, pressed && { opacity: 0.6 }]}
+          >
+            <SymbolView name={{ ios: 'plus', android: 'add', web: 'add' }} size={19} tintColor="#fff" />
+          </Pressable>
+        </View>
+        <View style={[callsStyles.searchInputRow, { backgroundColor: c.card, borderColor: c.cardBorder }]}>
+          <SymbolView name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} size={16} tintColor={c.textMuted} />
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search customers"
+            placeholderTextColor={c.textFaint}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={[callsStyles.searchInput, { color: c.text }]}
+          />
+          {loading && searchQuery.length > 0 ? (
+            <ActivityIndicator size="small" color={c.primary} />
+          ) : searchQuery.length > 0 ? (
+            <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
+              <SymbolView name={{ ios: 'xmark.circle.fill', android: 'cancel', web: 'cancel' }} size={16} tintColor={c.textMuted} />
             </Pressable>
-          ),
-        }}
-      />
+          ) : null}
+        </View>
+      </View>
 
       <View style={styles.listContainer}>
         {loading && customers.length === 0 ? (
           <View style={styles.centerContainer}>
-            <ActivityIndicator size="large" color={Colors[colorScheme].tint} />
+            <ActivityIndicator size="large" color={c.primary} />
           </View>
         ) : error ? (
           <View style={styles.centerContainer}>
             <SymbolView
               name={{ ios: 'exclamationmark.triangle.fill', android: 'warning', web: 'warning' }}
               size={50}
-              tintColor="#e7515a"
+              tintColor={c.danger}
               style={{ marginBottom: 16 }}
             />
-            <Text style={styles.errorTitle}>Error</Text>
-            <Text style={[styles.errorSubtitle, themeStyles.textMuted]}>{error}</Text>
+            <Text style={[styles.errorTitle, { color: c.danger }]}>Error</Text>
+            <Text style={[styles.errorSubtitle, { color: c.textMuted }]}>{error}</Text>
           </View>
         ) : customers.length === 0 ? (
           <View style={styles.centerContainer}>
-            <Text style={[styles.emptyText, themeStyles.textMuted]}>No customers found.</Text>
+            <SymbolView name={{ ios: 'person.3', android: 'people', web: 'people' }} size={40} tintColor={c.textFaint} style={{ marginBottom: 8 }} />
+            <Text style={[styles.emptyText, { color: c.textMuted }]}>No customers found.</Text>
           </View>
         ) : (
           <FlatList
@@ -328,34 +336,11 @@ export default function CustomersScreen() {
             renderItem={renderItem}
             contentContainerStyle={styles.flatListContent}
             keyboardDismissMode="on-drag"
-            refreshControl={<RefreshControl key={refreshKey} refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors[colorScheme].tint} />}
+            refreshControl={<RefreshControl key={refreshKey} refreshing={refreshing} onRefresh={onRefresh} tintColor={c.primary} />}
           />
         )}
       </View>
-
-      <View style={[styles.searchContainer, themeStyles.searchBg, themeStyles.searchBorder]}>
-        <View style={styles.inputWrapper}>
-          <SymbolView 
-            name={{ ios: 'magnifyingglass', android: 'search', web: 'search' }} 
-            size={20} 
-            tintColor={isDark ? '#888ea8' : '#515365'} 
-            style={styles.searchIcon}
-          />
-          <TextInput
-            style={[styles.searchInput, themeStyles.textTitle, themeStyles.inputBg]}
-            placeholder="Search customers..."
-            placeholderTextColor={isDark ? '#888ea8' : '#888ea8'}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-          {loading && searchQuery.length > 0 && (
-            <ActivityIndicator size="small" color={Colors[colorScheme].tint} style={styles.searchLoading} />
-          )}
-        </View>
-      </View>
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -367,8 +352,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   flatListContent: {
-    padding: 16,
-    paddingBottom: 20,
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 24,
   },
   centerContainer: {
     flex: 1,
@@ -452,36 +438,9 @@ const styles = StyleSheet.create({
     marginLeft: 6,
     flex: 1,
   },
-  searchContainer: {
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderTopWidth: 1,
-  },
-  inputWrapper: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  searchIcon: {
-    position: 'absolute',
-    left: 12,
-    zIndex: 1,
-  },
-  searchInput: {
-    flex: 1,
-    height: 40,
-    borderRadius: 8,
-    paddingLeft: 38,
-    paddingRight: 38,
-    fontSize: 15,
-  },
-  searchLoading: {
-    position: 'absolute',
-    right: 12,
-  },
   errorTitle: {
     fontSize: 18,
     fontWeight: '700',
-    color: '#e7515a',
     marginBottom: 8,
   },
   errorSubtitle: {
@@ -492,28 +451,4 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '500',
   },
-});
-
-const lightStyles = StyleSheet.create({
-  bg: { backgroundColor: '#f8fafc' },
-  cardBg: { backgroundColor: '#ffffff' },
-  cardBorder: { borderWidth: 1, borderColor: '#e2e8f0' },
-  searchBg: { backgroundColor: '#ffffff' },
-  searchBorder: { borderColor: '#e2e8f0' },
-  inputBg: { backgroundColor: '#f1f5f9' },
-  textTitle: { color: '#0f172a' },
-  textMuted: { color: '#64748b' },
-  textTimeMuted: { color: '#94a3b8' },
-});
-
-const darkStyles = StyleSheet.create({
-  bg: { backgroundColor: '#09090b' },
-  cardBg: { backgroundColor: '#18181b' },
-  cardBorder: { borderWidth: 1, borderColor: '#27272a' },
-  searchBg: { backgroundColor: '#18181b' },
-  searchBorder: { borderColor: '#27272a' },
-  inputBg: { backgroundColor: '#27272a' },
-  textTitle: { color: '#f4f4f5' },
-  textMuted: { color: '#a1a1aa' },
-  textTimeMuted: { color: '#71717a' },
 });

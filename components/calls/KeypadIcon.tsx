@@ -10,7 +10,7 @@ const ROWS = [
 ];
 
 export function KeypadIcon({ size = 18, color = '#fff' }: Props) {
-  const gap = size * 0.1;
+  const gap = 1;
   const dot = size * 0.24;
   return (
     <View style={{ width: size, height: size, gap, alignItems: 'center', justifyContent: 'center' }}>

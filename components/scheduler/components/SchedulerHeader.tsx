@@ -192,56 +192,58 @@ const styles = StyleSheet.create({
 
 const lightStyles = StyleSheet.create({
 	container: {
-		borderColor: '#e2e8f0',
-		backgroundColor: '#ffffff',
+		borderColor: 'rgba(0,0,0,0.06)',
+		backgroundColor: '#F0F2F5',
 	},
 	switcherBg: {
-		backgroundColor: '#f1f5f9',
+		backgroundColor: 'rgba(0,0,0,0.05)',
 	},
 	activeTabBg: {
-		backgroundColor: '#ffffff',
+		backgroundColor: '#FFFFFF',
 	},
 	activeTabText: {
-		color: '#4f46e5',
+		color: '#6366F1',
 	},
 	inactiveTabText: {
-		color: '#64748b',
+		color: '#64748B',
 	},
 	textMain: {
-		color: '#0f172a',
+		color: '#1E293B',
 	},
 	textPrimary: {
-		color: '#4f46e5',
+		color: '#6366F1',
 	},
 	btnBorder: {
-		borderColor: '#e2e8f0',
+		borderColor: 'rgba(0,0,0,0.08)',
+		backgroundColor: '#FFFFFF',
 	},
 });
 
 const darkStyles = StyleSheet.create({
 	container: {
-		borderColor: '#27272a',
-		backgroundColor: '#09090b',
+		borderColor: 'rgba(255,255,255,0.06)',
+		backgroundColor: '#0F172A',
 	},
 	switcherBg: {
-		backgroundColor: '#18181b',
+		backgroundColor: '#1E293B',
 	},
 	activeTabBg: {
-		backgroundColor: '#27272a',
+		backgroundColor: '#334155',
 	},
 	activeTabText: {
-		color: '#f4f4f5',
+		color: '#F1F5F9',
 	},
 	inactiveTabText: {
-		color: '#a1a1aa',
+		color: '#94A3B8',
 	},
 	textMain: {
-		color: '#f4f4f5',
+		color: '#F1F5F9',
 	},
 	textPrimary: {
-		color: '#818cf8',
+		color: '#818CF8',
 	},
 	btnBorder: {
-		borderColor: '#27272a',
+		borderColor: 'rgba(255,255,255,0.08)',
+		backgroundColor: '#1E293B',
 	},
 });

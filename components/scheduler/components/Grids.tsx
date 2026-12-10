@@ -65,11 +65,18 @@ export default function Grids<T extends any>({
 		}
 	};
 
+	const hasToday = daysArray.some(
+		(d) =>
+			d.date.getFullYear() === currentTime.getFullYear() &&
+			d.date.getMonth() === currentTime.getMonth() &&
+			d.date.getDate() === currentTime.getDate(),
+	);
+
 	return (
 		<View style={styles.container}>
 			<View style={styles.gridContainer}>
-				{/* Current Time Line */}
-				{showCurrentTimeLine && (
+				{/* Current Time Line (only when today is in the visible day/week) */}
+				{showCurrentTimeLine && hasToday && (
 					<CurrentTimeLine
 						startTime={startTime}
 						endTime={endTime}

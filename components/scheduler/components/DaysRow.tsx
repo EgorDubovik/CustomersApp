@@ -15,7 +15,7 @@ export default function DaysRow({ daysArray, columnWidth }: DaysRowProps) {
 	const themeStyles = isDark ? darkStyles : lightStyles;
 
 	return (
-		<View style={[styles.container, themeStyles.borderBottom]}>
+		<View style={styles.container}>
 			{daysArray.map((day: IDayInfo, index: number) => {
 				const isSelect = day.isSelect;
 				return (
@@ -44,7 +44,6 @@ export default function DaysRow({ daysArray, columnWidth }: DaysRowProps) {
 const styles = StyleSheet.create({
 	container: {
 		flexDirection: 'row',
-		borderBottomWidth: 1,
 		height: 38,
 	},
 	weekdayItem: {
@@ -68,11 +67,8 @@ const styles = StyleSheet.create({
 });
 
 const lightStyles = StyleSheet.create({
-	borderBottom: {
-		borderColor: '#e0e6ed',
-	},
 	selectedBg: {
-		backgroundColor: '#3b82f6', // matches blue-300 / blue-700
+		backgroundColor: '#6366F1',
 	},
 	inactiveText: {
 		color: '#3b3f5c',
@@ -80,13 +76,10 @@ const lightStyles = StyleSheet.create({
 });
 
 const darkStyles = StyleSheet.create({
-	borderBottom: {
-		borderColor: '#191e3a',
-	},
 	selectedBg: {
-		backgroundColor: '#1e3a8a', // matches dark:bg-blue-900
+		backgroundColor: '#4F46E5',
 	},
 	inactiveText: {
-		color: '#888ea8',
+		color: '#94A3B8',
 	},
 });

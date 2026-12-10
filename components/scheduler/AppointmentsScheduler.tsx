@@ -52,14 +52,18 @@ export default function AppointmentsScheduler<T extends any>(props: Appointments
 	const themeStyles = isDark ? darkStyles : lightStyles;
 
 	const [currentViewDate, setCurrentViewDate] = useState<Date>(new Date(currentDate));
-	const [eventTiles, setEventTiles] = useState<ITile<T>[][]>([]);
-	const [daysArray, setDaysArray] = useState<{ title: string; isSelect: boolean; date: Date }[]>([]);
-	const [timesArray, setTimesArray] = useState<string[]>([]);
-	const [filteredEvents, setFilteredEvents] = useState<CalendarEvent<T>[]>([]);
-	const [viewStartDateTime, setViewStartDateTime] = useState<Date>(new Date());
-	const [viewEndDateTime, setViewEndDateTime] = useState<Date>(new Date());
-	const [startHour, setStartHour] = useState<Date>(new Date());
-	const [endHour, setEndHour] = useState<Date>(new Date());
+	const [startHour, setStartHour] = useState<Date>(() => {
+		const d = new Date();
+		const [sh, sm] = startTime.split(':').map(Number);
+		d.setHours(sh, sm, 0, 0);
+		return d;
+	});
+	const [endHour, setEndHour] = useState<Date>(() => {
+		const d = new Date();
+		const [eh, em] = endTime.split(':').map(Number);
+		d.setHours(eh, em, 0, 0);
+		return d;
+	});
 	// Меняется на Today и стрелках — List заново прокручивается к currentViewDate
 	const [listFocusKey, setListFocusKey] = useState(0);
 
@@ -117,30 +121,35 @@ export default function AppointmentsScheduler<T extends any>(props: Appointments
 		setEndHour(end);
 	}, [startTime, endTime]);
 
-	// Recalculate view range, days grid, and event tiles whenever key state changes
+	// Compute view range, days, times, and tiles synchronously so day swipes never flash stale tiles
+	const { start: viewStartDateTime, end: viewEndDateTime } = useMemo(
+		() => calculateViewDateTimes(currentViewDate, startHour, endHour, currentView),
+		[currentViewDate, startHour, endHour, currentView],
+	);
+
 	useEffect(() => {
-		const { start, end } = calculateViewDateTimes(currentViewDate, startHour, endHour, currentView);
-		setViewStartDateTime(start);
-		setViewEndDateTime(end);
-		onRangeChange?.(currentViewDate, start, end, currentView);
+		onRangeChange?.(currentViewDate, viewStartDateTime, viewEndDateTime, currentView);
+	}, [currentViewDate, viewStartDateTime, viewEndDateTime, currentView]);
 
-		const days = getDaysArray(currentViewDate, currentView);
-		setDaysArray(days);
+	const daysArray = useMemo(
+		() => getDaysArray(currentViewDate, currentView),
+		[currentViewDate, currentView],
+	);
 
-		const times = getTimesArray(startHour, endHour, 'hh A', 1);
-		setTimesArray(times);
-	}, [currentViewDate, currentView, startHour, endHour]);
+	const timesArray = useMemo(
+		() => getTimesArray(startHour, endHour, 'hh A', 1),
+		[startHour, endHour],
+	);
 
-	// Filter and process events for the active view
-	useEffect(() => {
-		if (currentView === 'list') {
-			const eventsToShow = props.filterEvent ? events.filter(props.filterEvent) : events;
-			setFilteredEvents(eventsToShow);
-		} else {
-			const tiles = getEventTiles(events, viewStartDateTime, viewEndDateTime);
-			setEventTiles(tiles);
-		}
-	}, [events, viewStartDateTime, viewEndDateTime, currentView, props.filterEvent]);
+	const filteredEvents = useMemo(
+		() => (currentView === 'list' ? (props.filterEvent ? events.filter(props.filterEvent) : events) : []),
+		[events, currentView, props.filterEvent],
+	);
+
+	const eventTiles = useMemo(
+		() => (currentView === 'list' ? [] : getEventTiles(events, viewStartDateTime, viewEndDateTime)),
+		[events, viewStartDateTime, viewEndDateTime, currentView],
+	);
 
 	// ─── Handlers ────────────────────────────────────────────────────────────
 
@@ -169,6 +178,23 @@ export default function AppointmentsScheduler<T extends any>(props: Appointments
 
 	const panX = useRef(new Animated.Value(0)).current;
 	const isAnimating = useRef(false);
+	const pendingSlideFromRef = useRef<number | null>(null);
+	const daysHeaderScrollRef = useRef<ScrollView>(null);
+
+	// Slide the new day in only AFTER React has rendered the new day's tiles
+	useLayoutEffect(() => {
+		if (pendingSlideFromRef.current === null) return;
+		const startX = pendingSlideFromRef.current;
+		pendingSlideFromRef.current = null;
+		panX.setValue(startX);
+		Animated.timing(panX, {
+			toValue: 0,
+			duration: 200,
+			useNativeDriver: true,
+		}).start(() => {
+			isAnimating.current = false;
+		});
+	}, [currentViewDate, panX]);
 
 	// Keep refs to latest values so PanResponder callbacks never read stale closures
 	const currentViewRef = useRef(currentView);
@@ -198,35 +224,23 @@ export default function AppointmentsScheduler<T extends any>(props: Appointments
 						isAnimating.current = true;
 						Animated.timing(panX, {
 							toValue: -sw,
-							duration: 200,
+							duration: 180,
 							useNativeDriver: true,
 						}).start(() => {
-							navigateRef.current(1);
+							pendingSlideFromRef.current = sw;
 							panX.setValue(sw);
-							Animated.timing(panX, {
-								toValue: 0,
-								duration: 200,
-								useNativeDriver: true,
-							}).start(() => {
-								isAnimating.current = false;
-							});
+							navigateRef.current(1);
 						});
 					} else if (dx > swipeThreshold || vx > 0.5) {
 						isAnimating.current = true;
 						Animated.timing(panX, {
 							toValue: sw,
-							duration: 200,
+							duration: 180,
 							useNativeDriver: true,
 						}).start(() => {
-							navigateRef.current(-1);
+							pendingSlideFromRef.current = -sw;
 							panX.setValue(-sw);
-							Animated.timing(panX, {
-								toValue: 0,
-								duration: 200,
-								useNativeDriver: true,
-							}).start(() => {
-								isAnimating.current = false;
-							});
+							navigateRef.current(-1);
 						});
 					} else {
 						Animated.spring(panX, {
@@ -284,59 +298,83 @@ export default function AppointmentsScheduler<T extends any>(props: Appointments
 					/>
 				</View>
 			) : (
-				<ScrollView
-					style={styles.gridScrollView}
-					contentContainerStyle={styles.gridScrollContent}
-					showsVerticalScrollIndicator={false}
-					refreshControl={
-						onRefresh ? (
-							<RefreshControl
-								key={refreshKey}
-								refreshing={refreshing ?? false}
-								onRefresh={onRefresh}
-								tintColor={isDark ? '#805dca' : '#4361ee'}
-								colors={[isDark ? '#805dca' : '#4361ee']}
-							/>
-						) : undefined
-					}
-				>
-					<View style={styles.schedulerRow}>
-						{/* Pinned Times Column on Left */}
-						<TimesCol timesArray={timesArray} blockHeight={blockHeight} hasSpacer={isDaysNames} />
+				<View style={styles.gridWrapper}>
+					{/* Pinned Days Row (stays fixed on vertical scroll, stays synced on horizontal scroll & day swipe) */}
+					{isDaysNames && (
+						<View style={[styles.pinnedDaysRow, themeStyles.container]}>
+							<View style={styles.timesColSpacer} />
+							<Animated.View style={[styles.horizontalScroll, { transform: [{ translateX: panX }] }]}>
+								<ScrollView
+									ref={daysHeaderScrollRef}
+									horizontal
+									scrollEnabled={false}
+									showsHorizontalScrollIndicator={false}
+									contentContainerStyle={styles.horizontalScrollContent}
+								>
+									<DaysRow daysArray={daysArray} columnWidth={columnWidth} />
+								</ScrollView>
+							</Animated.View>
+						</View>
+					)}
 
-						{/* Scrollable Day Columns on Right */}
-						<Animated.View style={[styles.horizontalScroll, { transform: [{ translateX: panX }] }]}>
-							<ScrollView
-								horizontal
-								showsHorizontalScrollIndicator={false}
-								style={{ flex: 1 }}
-								contentContainerStyle={styles.horizontalScrollContent}
-								scrollEnabled={currentView !== 'day'}
-							>
-								<View style={styles.columnsWrapper}>
-									{isDaysNames && (
-										<DaysRow daysArray={daysArray} columnWidth={columnWidth} />
-									)}
-									<Grids
-										eventTiles={eventTiles}
-										daysArray={daysArray}
-										startTime={startHour}
-										endTime={endHour}
-										timesArray={timesArray}
-										blockHeight={blockHeight}
-										onAppointmentClick={onClickHandler}
-										defaultAppointmentOpacity={defaultAppointmentOpacity}
-										defaultAppointmentBgColor={defaultAppointmentBgColor}
-										renderTile={renderTile}
-										showCurrentTimeLine={showCurrentTimeLine}
-										currentTimeLineColor={currentTimeLineColor}
-										columnWidth={columnWidth}
-									/>
-								</View>
-							</ScrollView>
-						</Animated.View>
-					</View>
-				</ScrollView>
+					<ScrollView
+						style={styles.gridScrollView}
+						contentContainerStyle={styles.gridScrollContent}
+						showsVerticalScrollIndicator={false}
+						refreshControl={
+							onRefresh ? (
+								<RefreshControl
+									key={refreshKey}
+									refreshing={refreshing ?? false}
+									onRefresh={onRefresh}
+									tintColor={isDark ? '#818CF8' : '#6366F1'}
+									colors={[isDark ? '#818CF8' : '#6366F1']}
+								/>
+							) : undefined
+						}
+					>
+						<View style={styles.schedulerRow}>
+							{/* Pinned Times Column on Left */}
+							<TimesCol timesArray={timesArray} blockHeight={blockHeight} hasSpacer={false} />
+
+							{/* Scrollable Day Columns on Right */}
+							<Animated.View style={[styles.horizontalScroll, { transform: [{ translateX: panX }] }]}>
+								<ScrollView
+									horizontal
+									showsHorizontalScrollIndicator={false}
+									style={{ flex: 1 }}
+									contentContainerStyle={styles.horizontalScrollContent}
+									scrollEnabled={currentView !== 'day'}
+									scrollEventThrottle={16}
+									onScroll={(e) => {
+										daysHeaderScrollRef.current?.scrollTo({
+											x: e.nativeEvent.contentOffset.x,
+											animated: false,
+										});
+									}}
+								>
+									<View style={styles.columnsWrapper}>
+										<Grids
+											eventTiles={eventTiles}
+											daysArray={daysArray}
+											startTime={startHour}
+											endTime={endHour}
+											timesArray={timesArray}
+											blockHeight={blockHeight}
+											onAppointmentClick={onClickHandler}
+											defaultAppointmentOpacity={defaultAppointmentOpacity}
+											defaultAppointmentBgColor={defaultAppointmentBgColor}
+											renderTile={renderTile}
+											showCurrentTimeLine={showCurrentTimeLine}
+											currentTimeLineColor={currentTimeLineColor}
+											columnWidth={columnWidth}
+										/>
+									</View>
+								</ScrollView>
+							</Animated.View>
+						</View>
+					</ScrollView>
+				</View>
 			)}
 		</View>
 	);
@@ -348,6 +386,17 @@ const styles = StyleSheet.create({
 	},
 	listViewWrapper: {
 		flex: 1,
+	},
+	gridWrapper: {
+		flex: 1,
+	},
+	pinnedDaysRow: {
+		flexDirection: 'row',
+		paddingHorizontal: 8,
+		zIndex: 2,
+	},
+	timesColSpacer: {
+		width: 50,
 	},
 	gridScrollView: {
 		flex: 1,
@@ -372,12 +421,12 @@ const styles = StyleSheet.create({
 
 const lightStyles = StyleSheet.create({
 	container: {
-		backgroundColor: '#f6f8fa',
+		backgroundColor: '#F0F2F5',
 	},
 });
 
 const darkStyles = StyleSheet.create({
 	container: {
-		backgroundColor: '#060818',
+		backgroundColor: '#0F172A',
 	},
 });

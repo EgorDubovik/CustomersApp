@@ -11,14 +11,16 @@ import {
   Platform,
 } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import { Tabs, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/context/AuthContext';
 import { useSocket, useSocketEvent } from '@/context/SocketContext';
 import { API_URL } from '@/constants/Config';
 import { useColorScheme } from '@/components/useColorScheme';
-import Colors from '@/constants/Colors';
+import { callsPalette, callsStyles } from '@/components/calls/styles';
 import AppointmentsScheduler from '@/components/scheduler/AppointmentsScheduler';
+import ScheduleMapView from '@/components/scheduler/ScheduleMapView';
 import AppointmentListItem from '@/components/scheduler/components/AppointmentListItem';
 import { ViewType } from '@/components/scheduler/types';
 import {
@@ -53,12 +55,24 @@ interface IAppointment {
   // 0 — scheduled, 1 — on my way, 2 — done
   status?: number;
   address?: string | null;
+  lat?: number | string | null;
+  lng?: number | string | null;
   paymentPending?: boolean;
   tags?: ITag[];
   job?: {
     id?: number;
     services?: { title: string }[];
     tags?: ITag[];
+    address?: {
+      full?: string;
+      line1?: string;
+      city?: string;
+      state?: string;
+      zip?: string;
+      lat?: number | string | null;
+      lon?: number | string | null;
+      lng?: number | string | null;
+    } | null;
   } | null;
 }
 
@@ -154,13 +168,21 @@ export default function TabOneScreen() {
   const { token, user } = useAuth();
   const { reconnectCount } = useSocket();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const c = isDark ? callsPalette.dark : callsPalette.light;
   const themeStyles = isDark ? darkStyles : lightStyles;
 
   const [startTime, setStartTime] = useState('06:00');
   const [endTime, setEndTime] = useState('20:00');
   const [settingsModalVisible, setSettingsModalVisible] = useState(false);
+  const [isMapMode, setIsMapMode] = useState(false);
+
+  const setMapMode = useCallback((next: boolean) => {
+    setIsMapMode(next);
+    SecureStore.setItemAsync('scheduler_view_mode', next ? 'map' : 'schedule').catch(() => {});
+  }, []);
 
   const [selectedStart, setSelectedStart] = useState('06:00');
   const [selectedEnd, setSelectedEnd] = useState('20:00');
@@ -168,8 +190,11 @@ export default function TabOneScreen() {
   useEffect(() => {
     async function loadSettings() {
       try {
-        const savedStart = await SecureStore.getItemAsync('scheduler_start_time');
-        const savedEnd = await SecureStore.getItemAsync('scheduler_end_time');
+        const [savedStart, savedEnd, savedMode] = await Promise.all([
+          SecureStore.getItemAsync('scheduler_start_time'),
+          SecureStore.getItemAsync('scheduler_end_time'),
+          SecureStore.getItemAsync('scheduler_view_mode'),
+        ]);
         if (savedStart) {
           setStartTime(savedStart);
           setSelectedStart(savedStart);
@@ -177,6 +202,9 @@ export default function TabOneScreen() {
         if (savedEnd) {
           setEndTime(savedEnd);
           setSelectedEnd(savedEnd);
+        }
+        if (savedMode === 'map') {
+          setIsMapMode(true);
         }
       } catch (err) {
         console.error('Failed to load scheduler hours', err);
@@ -410,9 +438,9 @@ export default function TabOneScreen() {
   // Render Loading spinner
   if (loading && !refreshing) {
     return (
-      <View style={[styles.centerContainer, themeStyles.bg]}>
-        <ActivityIndicator size="large" color={Colors[colorScheme].tint} />
-        <Text style={[styles.loadingText, themeStyles.textMuted]}>
+      <View style={[styles.centerContainer, { backgroundColor: c.bg, paddingTop: insets.top }]}>
+        <ActivityIndicator size="large" color={c.primary} />
+        <Text style={[styles.loadingText, { color: c.textMuted }]}>
           Loading schedule...
         </Text>
       </View>
@@ -422,82 +450,121 @@ export default function TabOneScreen() {
   // Render Error card
   if (error && !refreshing) {
     return (
-      <View style={[styles.centerContainer, themeStyles.bg, { paddingHorizontal: 30 }]}>
+      <View style={[styles.centerContainer, { backgroundColor: c.bg, paddingTop: insets.top, paddingHorizontal: 30 }]}>
         <SymbolView
           name={{ ios: 'exclamationmark.triangle.fill', android: 'warning', web: 'warning' }}
           size={50}
-          tintColor="#e7515a"
+          tintColor={c.danger}
           style={{ marginBottom: 16 }}
         />
-        <Text style={styles.errorTitle}>Oops! Something went wrong</Text>
-        <Text style={[styles.errorSubtitle, themeStyles.textMuted]}>{error}</Text>
+        <Text style={[styles.errorTitle, { color: c.danger }]}>Oops! Something went wrong</Text>
+        <Text style={[styles.errorSubtitle, { color: c.textMuted }]}>{error}</Text>
         <Pressable
           onPress={retryLoading}
-          style={[styles.retryBtn, themeStyles.btnBorder]}
+          style={[styles.retryBtn, { borderColor: c.cardBorder, backgroundColor: c.card }]}
         >
-          <Text style={[styles.retryText, themeStyles.textPrimary]}>Try Again</Text>
+          <Text style={[styles.retryText, { color: c.primary }]}>Try Again</Text>
         </Pressable>
       </View>
     );
   }
 
   return (
-    <View style={[styles.container, themeStyles.bg]}>
-      <Tabs.Screen
-        options={{
-          title: 'Schedule',
-          headerRight: () => (
+    <View style={[styles.container, { backgroundColor: c.bg, paddingTop: insets.top }]}>
+      {/* Unified large-title header (same as Calls & Chat) */}
+      <View style={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <Text style={{ fontSize: 26, fontWeight: '800', color: c.text }}>
+          {isMapMode ? 'Map' : 'Schedule'}
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Pressable
+            onPress={() => setMapMode(!isMapMode)}
+            hitSlop={6}
+            accessibilityLabel={isMapMode ? 'Back to Schedule' : 'Open Map'}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              height: 36,
+              paddingHorizontal: 11,
+              borderRadius: 10,
+              borderWidth: 1,
+              borderColor: c.cardBorder,
+              backgroundColor: c.card,
+              opacity: pressed ? 0.6 : 1,
+            })}
+          >
+            <SymbolView
+              name={
+                isMapMode
+                  ? { ios: 'calendar', android: 'calendar_today', web: 'calendar_today' }
+                  : { ios: 'map', android: 'map', web: 'map' }
+              }
+              size={16}
+              tintColor={c.primary}
+            />
+            <Text style={{ fontSize: 13, fontWeight: '700', color: c.text }}>
+              {isMapMode ? 'Schedule' : 'Map'}
+            </Text>
+          </Pressable>
+
+          {!isMapMode && (
             <Pressable
               onPress={handleOpenSettings}
+              hitSlop={8}
+              accessibilityLabel="Schedule Settings"
               style={({ pressed }) => [
-                styles.logoutBtn,
-                { opacity: pressed ? 0.6 : 1 },
+                callsStyles.headerIconBtn,
+                { backgroundColor: c.card, borderWidth: 1, borderColor: c.cardBorder },
+                pressed && { opacity: 0.6 },
               ]}
-              hitSlop={15}
             >
               <SymbolView
-                name={{
-                  ios: 'gearshape',
-                  android: 'settings',
-                  web: 'settings',
-                }}
-                size={22}
-                tintColor={Colors[colorScheme].tint}
+                name={{ ios: 'gearshape', android: 'settings', web: 'settings' }}
+                size={19}
+                tintColor={c.textMuted}
               />
             </Pressable>
-          ),
-          headerTitleStyle: {
-            fontWeight: '800',
-            fontSize: 18,
-          },
-        }}
-      />
+          )}
+        </View>
+      </View>
 
-      <AppointmentsScheduler
-        startTime={startTime}
-        endTime={endTime}
-        blockHeight={50}
-        showCurrentTimeLine={true}
-        currentDate={initialDate}
-        defaultViewType="day"
-        events={mappedEvents}
-        refreshing={refreshing}
-        onRefresh={() => refreshLoadedWeeks(true)}
-        onRangeChange={onRangeChange}
-        onClickHandler={(event) => {
-          router.push(`/appointment/${event.id}` as any);
-        }}
-        filterEvent={list.filterEvent}
-        renderListItem={renderListItem}
-        listLoading={list.loading}
-        listReached={list.reached}
-        listLoadError={loadMoreFailed || list.loadError}
-        onListLoadMore={list.loadMore}
-        onListRetry={() => {
-          retryLoading();
-          list.retry();
-        }}
-      />
+      <View style={{ flex: 1, display: isMapMode ? 'none' : 'flex' }}>
+        <AppointmentsScheduler
+          startTime={startTime}
+          endTime={endTime}
+          blockHeight={50}
+          showCurrentTimeLine={true}
+          currentDate={initialDate}
+          defaultViewType="day"
+          events={mappedEvents}
+          refreshing={refreshing}
+          onRefresh={() => refreshLoadedWeeks(true)}
+          onRangeChange={onRangeChange}
+          onClickHandler={(event) => {
+            router.push(`/appointment/${event.id}` as any);
+          }}
+          filterEvent={list.filterEvent}
+          renderListItem={renderListItem}
+          listLoading={list.loading}
+          listReached={list.reached}
+          listLoadError={loadMoreFailed || list.loadError}
+          onListLoadMore={list.loadMore}
+          onListRetry={() => {
+            retryLoading();
+            list.retry();
+          }}
+        />
+      </View>
+
+      {isMapMode && (
+        <ScheduleMapView
+          appointments={appointments}
+          selectedDate={viewState.date}
+          onChangeDate={(next) => setViewState((prev) => ({ ...prev, date: next }))}
+          onOpenAppointment={(id) => router.push(`/appointment/${id}` as any)}
+        />
+      )}
 
       <Modal
         animationType="slide"

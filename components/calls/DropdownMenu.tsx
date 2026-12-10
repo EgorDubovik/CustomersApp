@@ -16,6 +16,10 @@ export interface DropdownItem {
   color?: string;
   /** Show a chevron — the row leads somewhere */
   chevron?: boolean;
+  /** Show a checkmark — currently selected option */
+  checked?: boolean;
+  /** Subtle tinted highlight background (e.g. selected company line) */
+  highlightBg?: string;
   onPress: () => void;
 }
 
@@ -24,11 +28,15 @@ interface Props {
   top: number;
   /** Which screen edge it hangs from, 12px in; grows from that corner */
   align: 'left' | 'right';
+  /** Optional explicit horizontal offset (overrides default 12px inset) */
+  offsetX?: number;
   title?: string;
   items: DropdownItem[];
   isDark: boolean;
   onClose: () => void;
   width?: number;
+  /** Slightly larger 2-line typography (used for outbound number picker) */
+  large?: boolean;
 }
 
 /**
@@ -36,7 +44,7 @@ interface Props {
  * over a light dim. A tap outside closes it; a tap on a row closes it and then runs the row —
  * after the menu's Modal is gone, since iOS won't show another Modal while one is closing.
  */
-export default function DropdownMenu({ top, align, title, items, isDark, onClose, width = 270 }: Props) {
+export default function DropdownMenu({ top, align, offsetX = 12, title, items, isDark, onClose, width = 270, large = false }: Props) {
   const c = isDark ? callsPalette.dark : callsPalette.light;
   const { width: screenW } = useWindowDimensions();
   const progress = useSharedValue(0);
@@ -73,8 +81,8 @@ export default function DropdownMenu({ top, align, title, items, isDark, onClose
           {
             position: 'absolute',
             top,
-            [align]: 12,
-            width: Math.min(width, screenW - 24),
+            [align]: offsetX,
+            width: Math.min(width, screenW - offsetX * 2),
             borderRadius: 14,
             paddingVertical: 6,
             backgroundColor: c.card,
@@ -101,7 +109,7 @@ export default function DropdownMenu({ top, align, title, items, isDark, onClose
               gap: 12,
               paddingHorizontal: 14,
               paddingVertical: item.sublabel ? 10 : 12,
-              backgroundColor: pressed ? c.inputBg : 'transparent',
+              backgroundColor: pressed ? c.inputBg : (item.highlightBg || 'transparent'),
               borderTopWidth: i === 0 && !title ? 0 : StyleSheet.hairlineWidth,
               borderTopColor: c.cardBorder,
             })}
@@ -112,15 +120,16 @@ export default function DropdownMenu({ top, align, title, items, isDark, onClose
               <SymbolView name={item.icon} size={18} tintColor={c.textMuted} />
             ) : null}
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={{ fontSize: 15, fontWeight: item.sublabel ? '700' : '600', color: item.color || c.text }} numberOfLines={1}>
+              <Text style={{ fontSize: large ? 16 : 15, fontWeight: item.sublabel ? '700' : '600', color: item.color || c.text }} numberOfLines={1}>
                 {item.label}
               </Text>
               {!!item.sublabel && (
-                <Text style={{ fontSize: 12, color: c.textMuted, marginTop: 1 }} numberOfLines={1}>
+                <Text style={{ fontSize: large ? 13 : 12, color: c.textMuted, marginTop: large ? 2 : 1 }} numberOfLines={1}>
                   {item.sublabel}
                 </Text>
               )}
             </View>
+            {item.checked && <SymbolView name={{ ios: 'checkmark', android: 'check', web: 'check' }} size={16} tintColor={c.success} />}
             {item.chevron && <SymbolView name={{ ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' }} size={12} tintColor={c.textFaint} />}
           </Pressable>
         ))}

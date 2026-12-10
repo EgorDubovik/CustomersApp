@@ -70,6 +70,7 @@ export default function TabLayout() {
         name="customers"
         options={{
           title: 'Customers',
+          headerShown: false,
           tabBarIcon: ({ color, focused }) => (
             <SymbolView
               name={{
@@ -87,6 +88,7 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'Schedule',
+          headerShown: false,
           tabBarIcon: ({ color, focused }) => (
             <SymbolView
               name={{
