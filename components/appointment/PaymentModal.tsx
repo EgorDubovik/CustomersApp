@@ -43,7 +43,7 @@ export default function PaymentModal({
   // Local States
   const [payAmount, setPayAmount] = useState('0');
   const [selectedPaymentType, setSelectedPaymentType] = useState<number>(1); // 1 = Credit, 2 = Cash, 3 = Check, 4 = Transfer
-  const [selectedTransferMethod, setSelectedTransferMethod] = useState<'zelle' | 'venmo' | null>(null);
+  const [selectedTransferMethod, setSelectedTransferMethod] = useState<'zelle' | 'venmo'>('zelle');
   const [sendInvoice, setSendInvoice] = useState(true);
   const [allSignatureLines, setAllSignatureLines] = useState<Point[][]>([]);
   const [currentSignatureLine, setCurrentSignatureLine] = useState<Point[]>([]);
@@ -58,7 +58,7 @@ export default function PaymentModal({
       setCurrentSignatureLine([]);
     }
     if (!visible) {
-      setSelectedTransferMethod(null);
+      setSelectedTransferMethod('zelle');
     }
   }, [visible, appointment]);
 
@@ -288,7 +288,7 @@ export default function PaymentModal({
                       key={type.id}
                       onPress={() => {
                         setSelectedPaymentType(type.id);
-                        if (type.id !== 4) setSelectedTransferMethod(null);
+                        if (type.id !== 4) setSelectedTransferMethod('zelle');
                       }}
                       style={[styles.methodTab, isSel && { backgroundColor: c.primary }]}
                     >
