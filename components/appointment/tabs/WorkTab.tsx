@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { API_URL } from '@/constants/Config';
@@ -342,6 +343,7 @@ function InvoicesCard({
   onRefresh: () => Promise<void> | void;
 }) {
   const c = isDark ? palette.dark : palette.light;
+  const router = useRouter();
   const { showToast } = useToast();
 
   const [modalVisible, setModalVisible] = useState(false);
@@ -350,8 +352,7 @@ function InvoicesCard({
   const invoices = (appointment.job.invoices || []).filter((inv) => !isCancelled(inv));
 
   const openNew = () => {
-    setResendTarget(null);
-    setModalVisible(true);
+    router.push(`/invoice/send/${appointment.job.id}` as any);
   };
   const openResend = (inv: IInvoice) => {
     setResendTarget(inv);
