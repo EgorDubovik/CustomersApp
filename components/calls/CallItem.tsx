@@ -8,7 +8,7 @@ import { linkify } from '@/utils/linkify';
 import AudioPlayer from './AudioPlayer';
 import { callsPalette, callsStyles as styles } from './styles';
 import { ICall, ICallComment } from './types';
-import { formatCallDuration, formatClock } from './helpers';
+import { formatCallDuration, formatClock, getCallAttribution } from './helpers';
 import CommentsSheet from './CommentsSheet';
 import HoldableBubble, { type BubbleAction, type HoldableBubbleHandle } from './HoldableBubble';
 import CommentsBadge from './CommentsBadge';
@@ -72,6 +72,7 @@ export default function CallItem({ call, isDark, onCommentsChange, onShowTranscr
   const recordingExpected = call.recording_expected ?? true;
   const isWaitingForRecording = isCompleted && !hasRecord && recordingExpected && secondsSinceEnd < 30;
   const callDuration = call.duration_seconds > 0 ? formatCallDuration(call.duration_seconds) : '';
+  const { actorLabel, actorColor, hangupLabel } = getCallAttribution(call);
 
   // Bubble colours: outgoing = primary with white text, incoming = grey with dark text
   const bubbleBg = isOutgoing ? c.bubbleOut : c.bubbleIn;
@@ -169,6 +170,12 @@ export default function CallItem({ call, isDark, onCommentsChange, onShowTranscr
     <View style={styles.callBlock}>
       <View style={{ flexDirection: 'row', justifyContent: isOutgoing ? 'flex-end' : 'flex-start' }}>
         <View style={{ maxWidth: '92%', minWidth: 240 }}>
+          {!!actorLabel && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: isOutgoing ? 'flex-end' : 'flex-start', gap: 6, marginBottom: 4 }}>
+              <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: actorColor || c.textMuted }} />
+              <Text style={{ fontSize: 11, color: c.textMuted }} numberOfLines={1}>{actorLabel}</Text>
+            </View>
+          )}
           {/* ─── Bubble: hold it for the menu (comments, transcription) ─── */}
           <HoldableBubble
             ref={bubbleRef}
@@ -180,8 +187,9 @@ export default function CallItem({ call, isDark, onCommentsChange, onShowTranscr
 
           {/* ─── Meta row: time · summary ─── */}
           <View style={[styles.bubbleMeta, { flexDirection: isOutgoing ? 'row-reverse' : 'row' }]}>
-            <View style={{ flexDirection: isOutgoing ? 'row-reverse' : 'row', alignItems: 'center', gap: 8 }}>
+            <View style={{ flexDirection: isOutgoing ? 'row-reverse' : 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <TimeWithDate date={call.created_at} time={`at ${formatDate(call.created_at, 'hh:mm A')}`} style={[styles.metaText, { color: c.textFaint }]} />
+              {!!hangupLabel && <Text style={[styles.metaText, { color: c.textFaint }]}>· {hangupLabel}</Text>}
               <CommentsBadge count={commentsCount} active={!!commentsFrom} c={c} onPress={openComments} />
             </View>
             {!!call.ai_details?.summary && (

@@ -91,6 +91,12 @@ export default function SmsItem({ message, isDark, onCommentsChange, focusKey, f
   return (
     <View style={[styles.bubbleRow, { justifyContent: isOutbound ? 'flex-end' : 'flex-start' }]}>
       <View style={{ maxWidth: '82%' }}>
+        {isOutbound && !!message.user?.name && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6, marginBottom: 4 }}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: message.user.color || c.textMuted }} />
+            <Text style={{ fontSize: 11, color: c.textMuted }} numberOfLines={1}>{message.user.name}</Text>
+          </View>
+        )}
         <HoldableBubble
           ref={bubbleRef}
           align={isOutbound ? 'right' : 'left'}

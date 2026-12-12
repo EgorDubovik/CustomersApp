@@ -11,12 +11,23 @@ export interface ICallComment {
   user: { id: string | number; name: string; color?: string };
 }
 
+export type CallHungUpBy = 'caller' | 'dispatcher' | 'customer' | 'system';
+
+export interface ITimelineUser {
+  id: number | string;
+  name: string;
+  color?: string | null;
+}
+
 export interface ICall {
   id: string;
   from_number: string;
   to_number: string;
   direction: 'incoming' | 'outgoing' | string;
   conversation_id: string;
+  user_id?: string | null;
+  user?: ITimelineUser | null;
+  hung_up_by?: CallHungUpBy | null;
   duration_seconds: number;
   status: string;
   is_missed_call: boolean;
@@ -42,6 +53,8 @@ export interface ISmsMedia {
 export interface ISmsMessage {
   id: string;
   conversation_id: string;
+  user_id?: number | null;
+  user?: ITimelineUser | null;
   direction: 'inbound' | 'outbound';
   from_number: string;
   to_number: string;

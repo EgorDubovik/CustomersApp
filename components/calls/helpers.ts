@@ -123,7 +123,15 @@ export const mergeCallIntoConversation = (conv: IConversation, call: ICall): ICo
   const inCalls = conv.calls?.some((c) => c.id === call.id) ?? false;
   const previous = conv.calls?.find((c) => c.id === call.id) ?? (conv.last_call?.id === call.id ? conv.last_call : null);
   const isNew = !inCalls && conv.last_call?.id !== call.id;
-  const calls = conv.calls ? (inCalls ? conv.calls.map((c) => (c.id === call.id ? { ...c, ...call } : c)) : [...conv.calls, call]) : conv.calls;
+  const calls = conv.calls
+    ? inCalls
+      ? conv.calls.map((c) =>
+          c.id === call.id
+            ? { ...c, ...call, user: call.user ?? c.user, hung_up_by: call.hung_up_by ?? c.hung_up_by }
+            : c,
+        )
+      : [...conv.calls, call]
+    : conv.calls;
   const lastCall = conv.last_call && new Date(conv.last_call.created_at) > new Date(call.created_at) ? conv.last_call : call;
   return {
     ...conv,
@@ -138,7 +146,11 @@ export const mergeCallIntoConversation = (conv: IConversation, call: ICall): ICo
 export const mergeSmsIntoConversation = (conv: IConversation, message: ISmsMessage): IConversation => {
   const already = conv.messages?.some((m) => m.id === message.id);
   const previous = conv.messages?.find((m) => m.id === message.id) ?? (conv.last_message?.id === message.id ? conv.last_message : null);
-  const messages = conv.messages ? (already ? conv.messages.map((m) => (m.id === message.id ? { ...m, ...message } : m)) : [...conv.messages, message]) : conv.messages;
+  const messages = conv.messages
+    ? already
+      ? conv.messages.map((m) => (m.id === message.id ? { ...m, ...message, user: message.user ?? m.user } : m))
+      : [...conv.messages, message]
+    : conv.messages;
   return {
     ...conv,
     messages,
@@ -166,6 +178,57 @@ export const applyVoicemailTranscription = (conv: IConversation, event: Voicemai
     calls: inCalls ? conv.calls?.map((c) => (c.id === event.callId ? { ...c, voicemail_transcription: text } : c)) : conv.calls,
     last_call: inLastCall && conv.last_call ? { ...conv.last_call, voicemail_transcription: text } : conv.last_call,
   };
+};
+
+export interface CallAttribution {
+  actorLabel: string | null;
+  actorColor: string | null;
+  hangupLabel: string | null;
+}
+
+export const getCallAttribution = (
+  call: Pick<ICall, 'direction' | 'status' | 'answered_at' | 'hung_up_by' | 'user' | 'voicemail_url'>,
+): CallAttribution => {
+  const wasAnswered = Boolean(call.answered_at) || call.status === 'completed';
+  const actorName = call.user?.name?.trim() || null;
+  const actorColor = call.user?.color ?? null;
+
+  if (call.direction === 'outgoing') {
+    const actorLabel = actorName ? `Called by ${actorName}` : null;
+    let hangupLabel: string | null = null;
+    if (call.hung_up_by === 'customer') {
+      hangupLabel = 'Ended by customer';
+    } else if (call.hung_up_by === 'dispatcher') {
+      hangupLabel = wasAnswered ? 'Ended by dispatcher' : 'Cancelled';
+    } else if (call.hung_up_by === 'system') {
+      hangupLabel = 'Ended by system';
+    }
+    return { actorLabel, actorColor, hangupLabel };
+  }
+
+  let actorLabel: string | null = null;
+  if (actorName) {
+    if (wasAnswered) {
+      actorLabel = `Answered by ${actorName}`;
+    } else if (call.hung_up_by === 'dispatcher') {
+      actorLabel = `Declined by ${actorName}`;
+    }
+  }
+
+  let hangupLabel: string | null = null;
+  if (call.hung_up_by === 'caller') {
+    hangupLabel = wasAnswered ? 'Ended by caller' : 'Caller hung up';
+  } else if (call.hung_up_by === 'dispatcher') {
+    if (wasAnswered) {
+      hangupLabel = 'Ended by dispatcher';
+    } else if (!actorName) {
+      hangupLabel = 'Declined by dispatcher';
+    }
+  } else if (call.hung_up_by === 'system' && !call.voicemail_url) {
+    hangupLabel = 'Ended by system';
+  }
+
+  return { actorLabel, actorColor, hangupLabel };
 };
 
 export const sortByActivity = (list: IConversation[]) =>
