@@ -153,6 +153,7 @@ export default function SettingsScreen() {
 
   const [savingLocation, setSavingLocation] = useState(false);
   const [activeTimePicker, setActiveTimePicker] = useState<'start' | 'end' | null>(null);
+  const [draftTime, setDraftTime] = useState<Date | null>(null);
 
   const locationConfig = useMemo(
     () => parseLocationSharingConfig(user?.settings?.locationSharing),
@@ -165,6 +166,7 @@ export default function SettingsScreen() {
     setSavingLocation(true);
     try {
       const saved = await updateLocationSharingSettings({
+        ...locationConfig,
         timezone: locationConfig.timezone || getDeviceTimezone(),
         ...patch,
       });
@@ -218,13 +220,37 @@ export default function SettingsScreen() {
     saveLocationPatch({ days: nextDays });
   };
 
+  const openTimePicker = (field: 'start' | 'end') => {
+    if (activeTimePicker === field) {
+      setActiveTimePicker(null);
+      setDraftTime(null);
+      return;
+    }
+    setDraftTime(timeStringToDate(field === 'start' ? locationConfig.startTime : locationConfig.endTime));
+    setActiveTimePicker(field);
+  };
+
   const handleTimeChange = (field: 'start' | 'end', event: DateTimePickerEvent, selected?: Date) => {
     if (Platform.OS === 'android') {
       setActiveTimePicker(null);
+      setDraftTime(null);
+      if (event.type === 'dismissed' || !selected) return;
+      const hhmm = dateToTimeString(selected);
+      saveLocationPatch(field === 'start' ? { startTime: hhmm } : { endTime: hhmm });
+      return;
     }
-    if (event.type === 'dismissed' || !selected) return;
-    const hhmm = dateToTimeString(selected);
-    saveLocationPatch(field === 'start' ? { startTime: hhmm } : { endTime: hhmm });
+    if (selected) {
+      setDraftTime(selected);
+    }
+  };
+
+  const confirmIosTimePicker = () => {
+    if (activeTimePicker && draftTime) {
+      const hhmm = dateToTimeString(draftTime);
+      saveLocationPatch(activeTimePicker === 'start' ? { startTime: hhmm } : { endTime: hhmm });
+    }
+    setActiveTimePicker(null);
+    setDraftTime(null);
   };
 
   // Server-side user settings; missing means on — the backend defaults both to 'true'
@@ -438,7 +464,7 @@ export default function SettingsScreen() {
 
             <View style={styles.timeRangeRow} lightColor="transparent" darkColor="transparent">
               <Pressable
-                onPress={() => setActiveTimePicker(activeTimePicker === 'start' ? null : 'start')}
+                onPress={() => openTimePicker('start')}
                 style={({ pressed }) => [
                   styles.timeBtn,
                   {
@@ -457,7 +483,7 @@ export default function SettingsScreen() {
               <Text style={[styles.timeDash, { color: isDark ? '#71717a' : '#94a3b8' }]}>–</Text>
 
               <Pressable
-                onPress={() => setActiveTimePicker(activeTimePicker === 'end' ? null : 'end')}
+                onPress={() => openTimePicker('end')}
                 style={({ pressed }) => [
                   styles.timeBtn,
                   {
@@ -477,16 +503,19 @@ export default function SettingsScreen() {
             {activeTimePicker && Platform.OS !== 'web' && (
               <View style={styles.pickerWrap} lightColor="transparent" darkColor="transparent">
                 <DateTimePicker
-                  value={timeStringToDate(
-                    activeTimePicker === 'start' ? locationConfig.startTime : locationConfig.endTime,
-                  )}
+                  value={
+                    draftTime ??
+                    timeStringToDate(
+                      activeTimePicker === 'start' ? locationConfig.startTime : locationConfig.endTime,
+                    )
+                  }
                   mode="time"
                   display={Platform.OS === 'ios' ? 'spinner' : 'default'}
                   onChange={(e, date) => handleTimeChange(activeTimePicker, e, date)}
                 />
                 {Platform.OS === 'ios' && (
                   <Pressable
-                    onPress={() => setActiveTimePicker(null)}
+                    onPress={confirmIosTimePicker}
                     style={[styles.pickerDoneBtn, { backgroundColor: Colors[colorScheme].tint }]}
                   >
                     <Text style={styles.pickerDoneText}>Done</Text>
