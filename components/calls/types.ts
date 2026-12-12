@@ -67,6 +67,9 @@ export interface ISmsMessage {
   created_at: string;
   /** Internal staff comments; absent in socket events */
   comments?: ICallComment[];
+  /** Client-only optimistic state while POST /telephony/sms/send is in flight or failed */
+  _optimistic?: 'sending' | 'failed';
+  _error?: string;
 }
 
 export interface IConversationNote {

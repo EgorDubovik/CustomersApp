@@ -160,6 +160,23 @@ export const mergeSmsIntoConversation = (conv: IConversation, message: ISmsMessa
   };
 };
 
+/** Update a client-only optimistic SMS bubble in place (e.g. sending -> failed, or failed -> sending on retry). */
+export const updateOptimisticSms = (conv: IConversation, tempId: string, patch: Partial<ISmsMessage>): IConversation => ({
+  ...conv,
+  messages: conv.messages?.map((m) => (m.id === tempId ? { ...m, ...patch } : m)),
+  last_message: conv.last_message?.id === tempId ? { ...conv.last_message, ...patch } : conv.last_message,
+});
+
+/** Swap an optimistic SMS bubble for the real server record without duplicating if socket already delivered it. */
+export const replaceOptimisticSms = (conv: IConversation, tempId: string, serverMessage: ISmsMessage): IConversation => {
+  const withoutTemp: IConversation = {
+    ...conv,
+    messages: conv.messages?.filter((m) => m.id !== tempId),
+    last_message: conv.last_message?.id === tempId ? null : conv.last_message,
+  };
+  return mergeSmsIntoConversation(withoutTemp, serverMessage);
+};
+
 export interface VoicemailTranscribedEvent {
   callId: string;
   conversationId: string;

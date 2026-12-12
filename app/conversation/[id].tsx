@@ -20,8 +20,8 @@ import TranscriptionModal from '@/components/calls/TranscriptionModal';
 import RelatedConversationsButton from '@/components/calls/RelatedConversationsButton';
 import DropdownMenu, { type DropdownItem } from '@/components/calls/DropdownMenu';
 import { callsPalette, callsStyles as styles } from '@/components/calls/styles';
-import { ICall, ICallComment, IConversation, ISmsMessage, TimelineItem } from '@/components/calls/types';
-import { applyConversationRead, applyVoicemailTranscription, formatPhoneNumber, getCompanyPhone, getCustomerPhone, getEmployeeByPhone, getMatchedCompanyPhone, isSameDay, mergeCallIntoConversation, mergeSmsIntoConversation, type VoicemailTranscribedEvent } from '@/components/calls/helpers';
+import { ICall, ICallComment, IConversation, ISmsMedia, ISmsMessage, TimelineItem } from '@/components/calls/types';
+import { applyConversationRead, applyVoicemailTranscription, formatPhoneNumber, getCompanyPhone, getCustomerPhone, getEmployeeByPhone, getMatchedCompanyPhone, isSameDay, mergeCallIntoConversation, mergeSmsIntoConversation, replaceOptimisticSms, updateOptimisticSms, type VoicemailTranscribedEvent } from '@/components/calls/helpers';
 
 const PAGE_SIZE = 15;
 
@@ -171,6 +171,86 @@ export default function ConversationScreen() {
     setConversation((prev) => (prev ? { ...prev, conversation_notes: prev.conversation_notes?.filter((x) => x.id !== noteId) } : prev));
   };
 
+  const dispatchSmsRequest = useCallback(
+    async (convId: string, tempId: string, payload: { text: string; media: ISmsMedia[] }) => {
+      try {
+        const r = await fetch(`${API_URL}/telephony/sms/send`, {
+          method: 'POST',
+          headers: { ...authHeaders, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            conversation_id: convId,
+            text: payload.text,
+            media_urls: payload.media.map((m) => m.url),
+          }),
+        });
+        if (!r.ok) {
+          let message = 'Failed to send the message';
+          try {
+            const body = await r.json();
+            const m = body?.message;
+            message = (Array.isArray(m) ? m.join(', ') : m) || message;
+          } catch {}
+          throw new Error(message);
+        }
+        const serverMessage = (await r.json()) as ISmsMessage;
+        setConversation((prev) => (prev && prev.id === convId ? replaceOptimisticSms(prev, tempId, serverMessage) : prev));
+      } catch (err: any) {
+        const errorText = err?.message || 'Failed to send the message';
+        setConversation((prev) =>
+          prev && prev.id === convId ? updateOptimisticSms(prev, tempId, { status: 'failed', _optimistic: 'failed', _error: errorText }) : prev,
+        );
+        showToast({ message: errorText, type: 'error' });
+      }
+    },
+    [authHeaders, showToast],
+  );
+
+  const handleSendSms = useCallback(
+    (payload: { text: string; media: ISmsMedia[] }) => {
+      const conv = conversationRef.current;
+      if (!conv) return;
+      const tempId = `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const now = new Date().toISOString();
+      const optimistic: ISmsMessage = {
+        id: tempId,
+        conversation_id: conv.id,
+        user_id: user?.id ?? null,
+        user: user ? { id: user.id ?? 0, name: user.name, color: user.color ?? null } : null,
+        direction: 'outbound',
+        from_number: getCompanyPhone(conv),
+        to_number: getCustomerPhone(conv),
+        text: payload.text || null,
+        media: payload.media.length > 0 ? payload.media : null,
+        status: 'queued',
+        read_at: now,
+        created_at: now,
+        _optimistic: 'sending',
+      };
+      setConversation((prev) => (prev && prev.id === conv.id ? mergeSmsIntoConversation(prev, optimistic) : prev));
+      void dispatchSmsRequest(conv.id, tempId, payload);
+    },
+    [user, dispatchSmsRequest],
+  );
+
+  const handleRetrySms = useCallback(
+    (failedMessage: ISmsMessage) => {
+      const conv = conversationRef.current;
+      if (!conv) return;
+      const payload = { text: failedMessage.text ?? '', media: failedMessage.media ?? [] };
+      if (failedMessage._optimistic === 'failed') {
+        setConversation((prev) =>
+          prev && prev.id === conv.id
+            ? updateOptimisticSms(prev, failedMessage.id, { status: 'queued', _optimistic: 'sending', _error: undefined })
+            : prev,
+        );
+        void dispatchSmsRequest(conv.id, failedMessage.id, payload);
+      } else {
+        handleSendSms(payload);
+      }
+    },
+    [dispatchSmsRequest, handleSendSms],
+  );
+
   // Newest first — the list is inverted so the latest event sits at the bottom
   const timeline: TimelineItem[] = useMemo(() => {
     if (!conversation) return [];
@@ -285,6 +365,7 @@ export default function ConversationScreen() {
             message={item.data}
             isDark={isDark}
             onCommentsChange={onMessageCommentsChange}
+            onRetry={handleRetrySms}
             focusKey={isFocused(item) ? focus!.key : null}
             focusCommentId={isFocused(item) ? focus!.commentId : null}
           />
@@ -405,7 +486,7 @@ export default function ConversationScreen() {
           conversationId={conversation.id}
           companyPhone={matched ?? null}
           recipientLabel={employee?.name || customer?.name || formatPhoneNumber(customerPhone) || undefined}
-          onSent={(message) => setConversation((prev) => (prev ? mergeSmsIntoConversation(prev, message) : prev))}
+          onSend={handleSendSms}
         />
       )}
 
