@@ -10,6 +10,7 @@ import { useToast } from '@/context/ToastContext';
 import { AvatarInitials } from '../AppointmentUI';
 import { palette, styles } from '../styles';
 import { IAppointmentDetails } from '../types';
+import CustomerDialogButton from '../CustomerDialogButton';
 import { EmptyText, HeaderIconButton, SectionCard, getInitials } from './shared';
 
 interface Props {
@@ -66,8 +67,8 @@ function CustomerCard({ appointment, isDark }: { appointment: IAppointmentDetail
         text={customer.phone}
         c={c}
         onPress={() => Linking.openURL(`tel:${customer.phone}`)}
+        extraRight={<CustomerDialogButton customerPhone={customer.phone} c={c} />}
         actions={[
-          { icon: { ios: 'message.fill', android: 'sms', web: 'sms' }, onPress: () => Linking.openURL(`sms:${customer.phone}`) },
           { icon: { ios: 'doc.on.doc', android: 'content_copy', web: 'content_copy' }, onPress: () => copy(customer.phone, 'Phone number') },
         ]}
       />,
@@ -165,6 +166,7 @@ function ContactRow({
   text,
   c,
   onPress,
+  extraRight,
   actions,
   muted,
   lines = 1,
@@ -173,6 +175,7 @@ function ContactRow({
   text: string;
   c: typeof palette.light;
   onPress?: () => void;
+  extraRight?: React.ReactNode;
   actions: { icon: SymbolViewProps['name']; onPress: () => void; muted?: boolean }[];
   muted?: boolean;
   lines?: number;
@@ -186,7 +189,8 @@ function ContactRow({
           {text}
         </Text>
       </Pressable>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        {extraRight}
         {actions.map((a, i) => (
           <Pressable key={i} onPress={a.onPress} hitSlop={8} style={({ pressed }) => [styles.contactCopyBtn, pressed && { opacity: 0.6 }]}>
             <SymbolView name={a.icon} size={14} tintColor={a.muted ? c.textMuted : c.primary} />
