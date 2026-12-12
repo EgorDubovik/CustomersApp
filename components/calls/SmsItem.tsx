@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import { SymbolView } from 'expo-symbols';
 import CommentsSheet from './CommentsSheet';
 import HoldableBubble, { type BubbleAction, type HoldableBubbleHandle } from './HoldableBubble';
 import CommentsBadge from './CommentsBadge';
@@ -25,15 +26,21 @@ interface Props {
   message: ISmsMessage;
   isDark: boolean;
   onCommentsChange: (message: ISmsMessage, comments: ICallComment[]) => void;
+  /** Retries a failed outbound SMS (optimistic send failure or carrier failure) */
+  onRetry?: (message: ISmsMessage) => void;
   /** Opened from a push / Mentions: comments start open and this one is highlighted */
   focusKey?: string | null;
   focusCommentId?: string | null;
 }
 
-export default function SmsItem({ message, isDark, onCommentsChange, focusKey, focusCommentId }: Props) {
+export default function SmsItem({ message, isDark, onCommentsChange, onRetry, focusKey, focusCommentId }: Props) {
   const c = isDark ? callsPalette.dark : callsPalette.light;
   const isOutbound = message.direction === 'outbound';
-  const status = isOutbound ? STATUS_LABEL[message.status] ?? '' : '';
+  const isOptimistic = Boolean(message._optimistic);
+  const isSending = message._optimistic === 'sending';
+  const isOptimisticFailed = message._optimistic === 'failed';
+  const isFailed = isOptimisticFailed || message.status === 'failed';
+  const status = isOutbound ? (isOptimisticFailed ? 'Failed' : STATUS_LABEL[message.status] ?? '') : '';
   const media = message.media ?? [];
   // Full-screen photos, as in the staff chat: zoom, swipe between photos, swipe down / ✕ to close
   const [viewing, setViewing] = useState<number | null>(null);
@@ -48,8 +55,15 @@ export default function SmsItem({ message, isDark, onCommentsChange, focusKey, f
     bubbleRef.current.measure((y) => setCommentsFrom({ y: Number.isFinite(y) ? y : null }));
   };
 
-  // Long press on the bubble: copy the text, open the comments
+  // Long press on the bubble: copy the text, open the comments, or retry failed send
   const actions: BubbleAction[] = [];
+  if (isFailed && onRetry)
+    actions.push({
+      key: 'retry',
+      label: 'Retry sending',
+      icon: { ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' },
+      onPress: () => onRetry(message),
+    });
   if (message.text)
     actions.push({
       key: 'copy',
@@ -60,12 +74,13 @@ export default function SmsItem({ message, isDark, onCommentsChange, focusKey, f
         showToast({ message: 'Copied', type: 'success' });
       },
     });
-  actions.push({
-    key: 'comments',
-    label: commentsCount ? `Comments (${commentsCount})` : 'Add comment',
-    icon: { ios: 'bubble.left.and.bubble.right', android: 'forum', web: 'forum' },
-    onPress: openComments,
-  });
+  if (!isOptimistic)
+    actions.push({
+      key: 'comments',
+      label: commentsCount ? `Comments (${commentsCount})` : 'Add comment',
+      icon: { ios: 'bubble.left.and.bubble.right', android: 'forum', web: 'forum' },
+      onPress: openComments,
+    });
 
   const bubble = (onLongPress: () => void) => (
     <View style={[styles.smsBubble, isOutbound ? styles.bubbleOut : styles.bubbleIn, { backgroundColor: isOutbound ? c.bubbleOut : c.bubbleIn, maxWidth: '100%' }, !isOutbound && { borderWidth: StyleSheet.hairlineWidth, borderColor: c.bubbleInBorder }]}>
@@ -91,6 +106,12 @@ export default function SmsItem({ message, isDark, onCommentsChange, focusKey, f
   return (
     <View style={[styles.bubbleRow, { justifyContent: isOutbound ? 'flex-end' : 'flex-start' }]}>
       <View style={{ maxWidth: '82%' }}>
+        {isOutbound && !!message.user?.name && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 6, marginBottom: 4 }}>
+            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: message.user.color || c.textMuted }} />
+            <Text style={{ fontSize: 11, color: c.textMuted }} numberOfLines={1}>{message.user.name}</Text>
+          </View>
+        )}
         <HoldableBubble
           ref={bubbleRef}
           align={isOutbound ? 'right' : 'left'}
@@ -102,9 +123,33 @@ export default function SmsItem({ message, isDark, onCommentsChange, focusKey, f
         <View style={styles.bubbleMeta}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <TimeWithDate date={message.created_at} time={`at ${formatDate(message.created_at, 'hh:mm A')}`} style={[styles.metaText, { color: c.textFaint }]} />
-            <CommentsBadge count={commentsCount} active={!!commentsFrom} c={c} onPress={openComments} />
+            {!isOptimistic && <CommentsBadge count={commentsCount} active={!!commentsFrom} c={c} onPress={openComments} />}
           </View>
-          {!!status && <Text style={[styles.metaText, { fontWeight: '600', color: message.status === 'failed' ? c.danger : c.textFaint }]}>{status}</Text>}
+          {isSending ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <ActivityIndicator size="small" color={c.textFaint} style={{ transform: [{ scale: 0.65 }] }} />
+              <Text style={[styles.metaText, { fontWeight: '600', color: c.textFaint }]}>Sending</Text>
+            </View>
+          ) : isFailed ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={[styles.metaText, { fontWeight: '700', color: c.danger }]}>{status || 'Failed'}</Text>
+              {onRetry && (
+                <Pressable
+                  onPress={() => onRetry(message)}
+                  hitSlop={8}
+                  style={({ pressed }) => [
+                    { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: `${c.danger}1F` },
+                    pressed && { opacity: 0.65 },
+                  ]}
+                >
+                  <SymbolView name={{ ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' }} size={11} tintColor={c.danger} />
+                  <Text style={[styles.metaText, { fontWeight: '700', color: c.danger }]}>Retry</Text>
+                </Pressable>
+              )}
+            </View>
+          ) : (
+            !!status && <Text style={[styles.metaText, { fontWeight: '600', color: c.textFaint }]}>{status}</Text>
+          )}
         </View>
       </View>
 

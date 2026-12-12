@@ -18,8 +18,8 @@ interface Props {
   companyPhone: CompanyPhone | null;
   /** Shown next to the field so the dispatcher sees who the text goes to */
   recipientLabel?: string;
-  /** The sent message, straight into the timeline — the delivery status arrives later by socket */
-  onSent: (message: ISmsMessage) => void;
+  /** Fires immediately on tap so the conversation shows an optimistic bubble while the request runs */
+  onSend: (payload: { text: string; media: ISmsMedia[] }) => void;
 }
 
 // GSM-7 single segment; longer texts are split by the carrier. Shown only once the
@@ -74,7 +74,7 @@ async function prepareImage(asset: ImagePicker.ImagePickerAsset) {
  * - our number texts only after 10DLC is approved and the number is linked to the campaign;
  * - up to 3 pictures (MMS) and AI reply suggestions.
  */
-export default function SmsComposer({ isDark, conversationId, companyPhone, recipientLabel, onSent }: Props) {
+export default function SmsComposer({ isDark, conversationId, companyPhone, recipientLabel, onSend }: Props) {
   const c = isDark ? callsPalette.dark : callsPalette.light;
   const insets = useSafeAreaInsets();
   const { token, smsDlcApproved } = useAuth();
@@ -83,7 +83,6 @@ export default function SmsComposer({ isDark, conversationId, companyPhone, reci
 
   const [text, setText] = useState('');
   const [focused, setFocused] = useState(false);
-  const [sending, setSending] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [suggesting, setSuggesting] = useState(false);
   // Pictures go to storage right away: by the time of sending the carrier needs their links
@@ -119,30 +118,17 @@ export default function SmsComposer({ isDark, conversationId, companyPhone, reci
 
   const authHeaders = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
   const hasContent = text.trim().length > 0 || attachments.length > 0;
-  const canSend = hasContent && !sending && uploading === 0;
+  const canSend = hasContent && uploading === 0;
   const showCounter = text.length > SMS_SEGMENT * 0.75;
   const segments = Math.max(1, Math.ceil(text.length / SMS_SEGMENT));
 
-  const send = async () => {
+  const send = () => {
     if (!canSend) return;
-    setSending(true);
-    try {
-      const r = await fetch(`${API_URL}/telephony/sms/send`, {
-        method: 'POST',
-        headers: { ...authHeaders, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ conversation_id: conversationId, text: text.trim(), media_urls: attachments.map((m) => m.url) }),
-      });
-      // The backend answers in user-facing words: why not (registration, number) or carrier down
-      if (!r.ok) throw new Error(await errorMessage(r, 'Failed to send the message'));
-      onSent((await r.json()) as ISmsMessage);
-      setText('');
-      setSuggestions([]);
-      setAttachments([]);
-    } catch (err: any) {
-      showToast({ message: err.message || 'Failed to send the message', type: 'error' });
-    } finally {
-      setSending(false);
-    }
+    const payload = { text: text.trim(), media: attachments };
+    setText('');
+    setSuggestions([]);
+    setAttachments([]);
+    onSend(payload);
   };
 
   /**
@@ -362,11 +348,7 @@ export default function SmsComposer({ isDark, conversationId, companyPhone, reci
           hitSlop={6}
           style={({ pressed }) => [styles.composerSendBtn, { backgroundColor: canSend ? c.primary : c.inputBg }, pressed && canSend && { transform: [{ scale: 0.94 }], opacity: 0.9 }]}
         >
-          {sending ? (
-            <ActivityIndicator color={c.primary} size="small" />
-          ) : (
-            <SymbolView name={{ ios: 'arrow.up', android: 'arrow_upward', web: 'arrow_upward' }} size={18} tintColor={canSend ? '#fff' : c.textFaint} />
-          )}
+          <SymbolView name={{ ios: 'arrow.up', android: 'arrow_upward', web: 'arrow_upward' }} size={18} tintColor={canSend ? '#fff' : c.textFaint} />
         </Pressable>
       </View>
     </View>

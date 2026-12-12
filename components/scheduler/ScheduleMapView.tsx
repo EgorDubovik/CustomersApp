@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Image,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -22,6 +23,19 @@ import Animated, {
 } from 'react-native-reanimated';
 import { MAPBOX_TOKEN } from '@/constants/Config';
 import { useColorScheme } from '@/components/useColorScheme';
+import { useAuth } from '@/context/AuthContext';
+import { useSettings } from '@/context/SettingsContext';
+import { useTechnicianLocations } from '@/hooks/useTechnicianLocations';
+import {
+  TechnicianLocation,
+  formatLocationAge,
+  formatSpeedMph,
+  getBatteryColor,
+  getTechFirstName,
+  getTechInitials,
+  isLocationStale,
+  openNavigationToCoords,
+} from '@/utils/locationSharing';
 import { formatDate } from './utils/TimeHelper';
 import { parseLocalDateTime } from './utils/weeks';
 import {
@@ -73,6 +87,9 @@ export default function ScheduleMapView({
   onOpenAppointment,
 }: ScheduleMapViewProps) {
   const isDark = useColorScheme() === 'dark';
+  const { user, companyEmployees } = useAuth();
+  const { navigationMap } = useSettings();
+  const { locations: liveTechLocations, locationsMap: liveTechMap, nowMs } = useTechnicianLocations(true);
 
   // Active appointments for the selected day that have valid coordinates (same filter as web Schedule.tsx)
   const dayAppointments = useMemo(() => {
@@ -107,10 +124,21 @@ export default function ScheduleMapView({
   const [routesLoading, setRoutesLoading] = useState(false);
   const [focusedTech, setFocusedTech] = useState<number | null>(null);
   const [selectedApp, setSelectedApp] = useState<MapAppointment | null>(null);
+  const [selectedTechId, setSelectedTechId] = useState<number | null>(null);
+  const [showLiveTechs, setShowLiveTechs] = useState(true);
+
+  const selectedTech: TechnicianLocation | null =
+    selectedTechId !== null ? liveTechMap[selectedTechId] ?? null : null;
+
+  const extraLiveTechs = useMemo(() => {
+    const routeIds = new Set(techRoutes.map((r) => r.techId));
+    return liveTechLocations.filter((loc) => !routeIds.has(loc.userId));
+  }, [techRoutes, liveTechLocations]);
 
   // Keep selectedApp in sync or clear if day changed
   useEffect(() => {
     setSelectedApp(null);
+    setSelectedTechId(null);
     setFocusedTech(null);
   }, [selectedDate]);
 
@@ -169,21 +197,33 @@ export default function ScheduleMapView({
         const ll = appointmentLngLat(app);
         if (ll) pts.push(ll);
       });
+      if (showLiveTechs) {
+        liveTechLocations.forEach((loc) => {
+          if (techFilter !== null && loc.userId !== techFilter) return;
+          if (pts.length === 0 || techFilter !== null) {
+            pts.push([loc.lng, loc.lat]);
+          }
+        });
+      }
       if (pts.length === 0) return;
       setCamera(fitBoundsCamera(pts, viewport.width, viewport.height, 84));
     },
-    [dayAppointments, viewport.width, viewport.height, focusedTech],
+    [dayAppointments, liveTechLocations, showLiveTechs, viewport.width, viewport.height, focusedTech],
   );
 
   // Auto-fit when viewport is first measured or day's stops change
   const lastFitKeyRef = useRef('');
   useEffect(() => {
     if (!viewport.width || !viewport.height) return;
-    const key = `${selectedDate.toDateString()}|${dayAppointments.map((a) => a.id).join(',')}`;
+    const key =
+      dayAppointments.length > 0
+        ? `${selectedDate.toDateString()}|${dayAppointments.map((a) => a.id).join(',')}`
+        : `live|${liveTechLocations.map((l) => l.userId).join(',')}`;
     if (key === lastFitKeyRef.current) return;
+    if (dayAppointments.length === 0 && liveTechLocations.length === 0) return;
     lastFitKeyRef.current = key;
     fitAllStops(null);
-  }, [viewport.width, viewport.height, selectedDate, dayAppointments, fitAllStops]);
+  }, [viewport.width, viewport.height, selectedDate, dayAppointments, liveTechLocations, fitAllStops]);
 
   // ─── Pan & Pinch Gestures ──────────────────────────────────────────────────
   const dragX = useSharedValue(0);
@@ -214,6 +254,7 @@ export default function ScheduleMapView({
 
   const clearSelection = useCallback(() => {
     setSelectedApp(null);
+    setSelectedTechId(null);
   }, []);
 
   const panGesture = useMemo(
@@ -322,6 +363,17 @@ export default function ScheduleMapView({
     const next = focusedTech === techId ? null : techId;
     setFocusedTech(next);
     fitAllStops(next);
+  };
+
+  const focusLiveTech = (loc: TechnicianLocation) => {
+    setSelectedApp(null);
+    setSelectedTechId(loc.userId);
+    if (!showLiveTechs) setShowLiveTechs(true);
+    setCamera((prev) => ({
+      centerLng: loc.lng,
+      centerLat: loc.lat,
+      zoom: Math.max(prev.zoom, 13.5),
+    }));
   };
 
   const glassBg =
@@ -440,7 +492,10 @@ export default function ScheduleMapView({
             return (
               <Pressable
                 key={String(app.id)}
-                onPress={() => setSelectedApp(app)}
+                onPress={() => {
+                  setSelectedTechId(null);
+                  setSelectedApp(app);
+                }}
                 hitSlop={10}
                 style={[
                   s.markerWrap,
@@ -484,6 +539,98 @@ export default function ScheduleMapView({
               </Pressable>
             );
           })}
+
+          {/* Live Technician Location Markers */}
+          {showLiveTechs &&
+            liveTechLocations.map((loc) => {
+              const pos = project([loc.lng, loc.lat]);
+              const techColor = loc.color || '#4F46E5';
+              const fg = textColorOn(techColor);
+              const stale = isLocationStale(loc.updatedAt, nowMs);
+              const isSelected = selectedTechId === loc.userId;
+              const isDimmed = focusedTech !== null && focusedTech !== loc.userId;
+              const isMe = user?.id != null && Number(user.id) === Number(loc.userId);
+              const batColor = getBatteryColor(loc.battery, loc.isCharging);
+
+              return (
+                <Pressable
+                  key={`tech-${loc.userId}`}
+                  onPress={() => {
+                    setSelectedApp(null);
+                    setSelectedTechId(loc.userId);
+                  }}
+                  hitSlop={10}
+                  style={[
+                    s.techMarkerWrap,
+                    {
+                      left: pos.x,
+                      top: pos.y,
+                      opacity: isDimmed ? 0.3 : stale ? 0.65 : 1,
+                      zIndex: isSelected ? 35 : 25,
+                      transform: [
+                        { translateX: -36 },
+                        { translateY: -42 },
+                        { scale: isSelected ? 1.12 : 1 },
+                      ],
+                    },
+                  ]}
+                >
+                  <View style={s.techMarkerCenter}>
+                    {!stale && (
+                      <View
+                        pointerEvents="none"
+                        style={[
+                          s.techMarkerHalo,
+                          { backgroundColor: techColor, opacity: isSelected ? 0.32 : 0.2 },
+                        ]}
+                      />
+                    )}
+                    <View
+                      style={[
+                        s.techMarkerAvatar,
+                        {
+                          backgroundColor: techColor,
+                          borderColor: isSelected ? '#FFFFFF' : isDark ? '#0F172A' : '#FFFFFF',
+                        },
+                      ]}
+                    >
+                      <SymbolView
+                        name={{ ios: 'person.fill', android: 'person', web: 'person' }}
+                        size={17}
+                        tintColor={fg}
+                      />
+                    </View>
+                  </View>
+
+                  <View
+                    style={[
+                      s.techMarkerPointer,
+                      { borderTopColor: techColor },
+                    ]}
+                  />
+
+                  <View
+                    style={[
+                      s.techMarkerLabel,
+                      {
+                        backgroundColor: isDark ? 'rgba(15,23,42,0.92)' : 'rgba(255,255,255,0.95)',
+                        borderColor: isSelected ? techColor : glassBorder,
+                      },
+                    ]}
+                  >
+                    <Text style={[s.techMarkerLabelName, { color: textMain }]} numberOfLines={1}>
+                      {isMe ? 'You' : getTechFirstName(loc.name)}
+                    </Text>
+                    {loc.battery !== null && (
+                      <Text style={[s.techMarkerLabelBat, { color: batColor }]}>
+                        {loc.isCharging ? '⚡' : ''}
+                        {loc.battery}%
+                      </Text>
+                    )}
+                  </View>
+                </Pressable>
+              );
+            })}
         </Animated.View>
       </GestureDetector>
 
@@ -527,8 +674,8 @@ export default function ScheduleMapView({
           </View>
         </View>
 
-        {/* Tech Route Legend Chips */}
-        {techRoutes.length > 0 && (
+        {/* Tech Route & Live Technician Legend Chips */}
+        {(techRoutes.length > 0 || extraLiveTechs.length > 0) && (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
@@ -538,6 +685,7 @@ export default function ScheduleMapView({
               const geom = routeGeoms[route.techId];
               const isFocused = focusedTech === route.techId;
               const isDimmed = focusedTech !== null && !isFocused;
+              const live = liveTechMap[route.techId];
               return (
                 <Pressable
                   key={route.techId}
@@ -560,6 +708,40 @@ export default function ScheduleMapView({
                     {route.stops.length}
                     {geom?.byRoad ? ` · ${formatMiles(geom.distance)} · ${formatDuration(geom.duration)}` : ''}
                   </Text>
+                  {live && (
+                    <Text style={[s.legendLiveBat, { color: getBatteryColor(live.battery, live.isCharging) }]}>
+                      ●{live.battery !== null ? ` ${live.battery}%` : ''}
+                    </Text>
+                  )}
+                </Pressable>
+              );
+            })}
+
+            {extraLiveTechs.map((loc) => {
+              const isSelected = selectedTechId === loc.userId;
+              const techColor = loc.color || primary;
+              const isMe = user?.id != null && Number(user.id) === Number(loc.userId);
+              return (
+                <Pressable
+                  key={`live-${loc.userId}`}
+                  onPress={() => focusLiveTech(loc)}
+                  style={({ pressed }) => [
+                    s.legendChip,
+                    {
+                      backgroundColor: isDark ? 'rgba(15,23,42,0.88)' : 'rgba(255,255,255,0.92)',
+                      borderColor: isSelected ? techColor : glassBorder,
+                      borderWidth: isSelected ? 1.5 : 1,
+                      opacity: pressed ? 0.75 : 1,
+                    },
+                  ]}
+                >
+                  <View style={[s.legendDot, { backgroundColor: techColor }]} />
+                  <Text style={[s.legendName, { color: textMain }]} numberOfLines={1}>
+                    {isMe ? 'You' : getTechFirstName(loc.name)}
+                  </Text>
+                  <Text style={[s.legendLiveBat, { color: getBatteryColor(loc.battery, loc.isCharging) }]}>
+                    ●{loc.battery !== null ? ` ${loc.isCharging ? '⚡' : ''}${loc.battery}%` : ' live'}
+                  </Text>
                 </Pressable>
               );
             })}
@@ -579,7 +761,7 @@ export default function ScheduleMapView({
           </Pressable>
         </View>
 
-        {dayAppointments.length > 0 && (
+        {(dayAppointments.length > 0 || liveTechLocations.length > 0) && (
           <Pressable
             onPress={() => fitAllStops(focusedTech)}
             style={({ pressed }) => [
@@ -594,19 +776,205 @@ export default function ScheduleMapView({
             <SymbolView name={{ ios: 'scope', android: 'my_location', web: 'my_location' }} size={17} tintColor={primary} />
           </Pressable>
         )}
+
+        {liveTechLocations.length > 0 && (
+          <Pressable
+            onPress={() => setShowLiveTechs((v) => !v)}
+            style={({ pressed }) => [
+              s.fitBtn,
+              {
+                backgroundColor: isDark ? 'rgba(15,23,42,0.86)' : 'rgba(255,255,255,0.92)',
+                borderColor: showLiveTechs ? '#10B981' : glassBorder,
+                opacity: pressed ? 0.7 : 1,
+              },
+            ]}
+          >
+            <SymbolView
+              name={{ ios: 'person.2.fill', android: 'group', web: 'group' }}
+              size={16}
+              tintColor={showLiveTechs ? '#10B981' : textMuted}
+            />
+            <View
+              style={[
+                s.liveCountBadge,
+                { backgroundColor: showLiveTechs ? '#10B981' : textMuted },
+              ]}
+            >
+              <Text style={s.liveCountText}>{liveTechLocations.length}</Text>
+            </View>
+          </Pressable>
+        )}
       </View>
 
       {/* ═══ EMPTY DAY BANNER ═══════════════════════════════════════════════ */}
-      {dayAppointments.length === 0 && (
+      {dayAppointments.length === 0 && !selectedTech && (
         <View pointerEvents="none" style={s.emptyBannerWrap}>
           <View style={[s.emptyBanner, { backgroundColor: isDark ? 'rgba(15,23,42,0.88)' : 'rgba(255,255,255,0.92)', borderColor: glassBorder }]}>
             <SymbolView name={{ ios: 'mappin.slash', android: 'location_off', web: 'location_off' }} size={18} tintColor={textMuted} />
             <Text style={{ fontSize: 13, fontWeight: '600', color: textMuted }}>
-              No active appointments on this day
+              {liveTechLocations.length > 0
+                ? `No stops today · ${liveTechLocations.length} live on map`
+                : 'No active appointments on this day'}
             </Text>
           </View>
         </View>
       )}
+
+      {/* ═══ SLIDING BOTTOM TECHNICIAN LIVE LOCATION SHEET ══════════════════ */}
+      {selectedTech && (() => {
+        const techColor = selectedTech.color || primary;
+        const techFg = textColorOn(techColor);
+        const stale = isLocationStale(selectedTech.updatedAt, nowMs);
+        const age = formatLocationAge(selectedTech.updatedAt, nowMs);
+        const speedText = formatSpeedMph(selectedTech.speed);
+        const batColor = getBatteryColor(selectedTech.battery, selectedTech.isCharging);
+        const isMe = user?.id != null && Number(user.id) === Number(selectedTech.userId);
+        const employee = companyEmployees.find((e) => Number(e.id) === Number(selectedTech.userId));
+        const techPhone = !isMe ? employee?.phone : null;
+
+        return (
+          <Animated.View
+            entering={FadeInDown.duration(220)}
+            exiting={FadeOutDown.duration(160)}
+            style={s.sheetWrap}
+          >
+            <View style={[s.sheetShadow, { shadowOpacity: isDark ? 0.55 : 0.18 }]}>
+              <View
+                style={[
+                  s.sheetGlass,
+                  { borderColor: isDark ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,0.9)' },
+                ]}
+              >
+                <BlurView
+                  intensity={isDark ? 75 : 90}
+                  tint={isDark ? 'systemChromeMaterialDark' : 'systemChromeMaterialLight'}
+                  style={StyleSheet.absoluteFill}
+                />
+                <View
+                  pointerEvents="none"
+                  style={[
+                    StyleSheet.absoluteFill,
+                    {
+                      backgroundColor:
+                        Platform.OS === 'ios'
+                          ? isDark
+                            ? 'rgba(15,23,42,0.72)'
+                            : 'rgba(255,255,255,0.82)'
+                          : isDark
+                            ? 'rgba(15,23,42,0.96)'
+                            : 'rgba(255,255,255,0.98)',
+                    },
+                  ]}
+                />
+
+                <View style={s.techSheetHeader}>
+                  <View style={[s.techSheetAvatar, { backgroundColor: techColor }]}>
+                    <Text style={[s.techSheetAvatarText, { color: techFg }]}>
+                      {getTechInitials(selectedTech.name)}
+                    </Text>
+                  </View>
+
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={[s.techSheetName, { color: textMain }]} numberOfLines={1}>
+                        {selectedTech.name}
+                      </Text>
+                      {isMe && (
+                        <View style={[s.statusPill, { backgroundColor: isDark ? 'rgba(129,140,248,0.2)' : 'rgba(79,70,229,0.12)' }]}>
+                          <Text style={{ fontSize: 10, fontWeight: '700', color: primary }}>You</Text>
+                        </View>
+                      )}
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 }}>
+                      <View style={[s.techDot, { backgroundColor: stale ? '#94A3B8' : '#10B981' }]} />
+                      <Text style={{ fontSize: 12, fontWeight: '600', color: textMuted }}>
+                        {stale ? `Last seen ${age}` : speedText ? `Moving · ${speedText}` : `Live · ${age}`}
+                        {selectedTech.accuracy !== null ? ` · ~${selectedTech.accuracy}m` : ''}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <Pressable
+                    onPress={() => setSelectedTechId(null)}
+                    hitSlop={10}
+                    style={({ pressed }) => [
+                      s.sheetCloseBtn,
+                      { backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(15,23,42,0.06)' },
+                      pressed && { opacity: 0.6 },
+                    ]}
+                  >
+                    <SymbolView name={{ ios: 'xmark', android: 'close', web: 'close' }} size={12} tintColor={textMuted} />
+                  </Pressable>
+                </View>
+
+                {selectedTech.battery !== null && (
+                  <View style={s.techSheetBatteryRow}>
+                    <Text style={{ fontSize: 12, fontWeight: '600', color: textMuted }}>Battery</Text>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <View style={[s.batteryTrack, { backgroundColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.1)' }]}>
+                        <View
+                          style={[
+                            s.batteryFill,
+                            {
+                              width: `${Math.max(4, Math.min(100, selectedTech.battery))}%`,
+                              backgroundColor: batColor,
+                            },
+                          ]}
+                        />
+                      </View>
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: batColor }}>
+                        {selectedTech.isCharging ? '⚡ ' : ''}
+                        {selectedTech.battery}%
+                      </Text>
+                    </View>
+                  </View>
+                )}
+
+                {!isMe && (
+                  <View style={s.techSheetActions}>
+                    <Pressable
+                      onPress={() =>
+                        openNavigationToCoords(selectedTech.lat, selectedTech.lng, selectedTech.name, navigationMap)
+                      }
+                      style={({ pressed }) => [
+                        s.techActionBtn,
+                        { backgroundColor: primary, opacity: pressed ? 0.8 : 1 },
+                      ]}
+                    >
+                      <SymbolView
+                        name={{ ios: 'arrow.triangle.turn.up.right.diamond.fill', android: 'directions', web: 'directions' }}
+                        size={14}
+                        tintColor="#FFFFFF"
+                      />
+                      <Text style={s.openBtnText}>Navigate</Text>
+                    </Pressable>
+
+                    {!!techPhone && (
+                      <Pressable
+                        onPress={() => Linking.openURL(`tel:${techPhone}`).catch(() => {})}
+                        style={({ pressed }) => [
+                          s.techActionBtn,
+                          {
+                            backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(15,23,42,0.07)',
+                            opacity: pressed ? 0.75 : 1,
+                          },
+                        ]}
+                      >
+                        <SymbolView
+                          name={{ ios: 'phone.fill', android: 'call', web: 'call' }}
+                          size={14}
+                          tintColor={textMain}
+                        />
+                        <Text style={[s.openBtnText, { color: textMain }]}>Call</Text>
+                      </Pressable>
+                    )}
+                  </View>
+                )}
+              </View>
+            </View>
+          </Animated.View>
+        );
+      })()}
 
       {/* ═══ SLIDING BOTTOM APPOINTMENT PREVIEW SHEET ═══════════════════════ */}
       {selectedApp && (
@@ -1030,5 +1398,143 @@ const s = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '700',
+  },
+  legendLiveBat: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  liveCountBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  liveCountText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  techMarkerWrap: {
+    position: 'absolute',
+    width: 72,
+    alignItems: 'center',
+  },
+  techMarkerCenter: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  techMarkerHalo: {
+    position: 'absolute',
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+  },
+  techMarkerAvatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 2.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.32,
+    shadowRadius: 5,
+    elevation: 7,
+  },
+  techMarkerPointer: {
+    width: 0,
+    height: 0,
+    marginTop: -3,
+    borderLeftWidth: 5,
+    borderRightWidth: 5,
+    borderTopWidth: 6,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+  },
+  techMarkerLabel: {
+    marginTop: 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 10,
+    borderWidth: 1,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.16,
+    shadowRadius: 4,
+    elevation: 4,
+  },
+  techMarkerLabelName: {
+    fontSize: 10,
+    fontWeight: '700',
+    maxWidth: 62,
+  },
+  techMarkerLabelBat: {
+    fontSize: 9.5,
+    fontWeight: '700',
+  },
+  techSheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  techSheetAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  techSheetAvatarText: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  techSheetName: {
+    fontSize: 16,
+    fontWeight: '800',
+    flexShrink: 1,
+  },
+  techSheetBatteryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+    paddingTop: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(148,163,184,0.28)',
+  },
+  batteryTrack: {
+    width: 72,
+    height: 7,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  batteryFill: {
+    height: '100%',
+    borderRadius: 4,
+  },
+  techSheetActions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+  },
+  techActionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 12,
   },
 });

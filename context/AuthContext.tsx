@@ -3,6 +3,8 @@ import * as storage from '../utils/storage';
 import { API_URL } from '../constants/Config';
 import { forgetPushToken, unregisterPushToken } from '../utils/pushNotifications';
 import { forgetVoipCalls, stopVoipCalls } from '../utils/voipCalls';
+import { stopLocationTracking } from '../utils/locationTracking';
+import type { LocationSharingConfig } from '../utils/locationSharing';
 
 /** A request to our API that needs the session — i.e. anything but signing in. */
 function isSessionRequest(input: RequestInfo | URL): boolean {
@@ -98,6 +100,8 @@ interface AuthContextType {
   fetchInitialData: (token: string) => Promise<void>;
   /** Saves one user setting (POST /profile/update-settings); resolves false if the server refused */
   updateUserSetting: (key: string, value: string) => Promise<boolean>;
+  /** Saves location sharing settings (PUT /location/settings) and syncs local user state */
+  updateLocationSharingSettings: (patch: Partial<LocationSharingConfig>) => Promise<LocationSharingConfig | null>;
   /** Applies a live team_presence_update event to companyEmployees */
   updateEmployeeStatus: (userId: number, status: string) => void;
 }
@@ -274,6 +278,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (token) await unregisterPushToken(token);
     // …and the calls: otherwise the next person on this phone gets this user's calls
     if (token) await stopVoipCalls(token);
+    // …and live location sharing: remove marker immediately and stop background GPS
+    await stopLocationTracking(token);
 
     await clearSession();
   };
@@ -332,7 +338,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         console.warn('[auth] Session rejected by the server (401), signing out');
         // The push token can't be removed with a dead session; the next sign-in
         // on this phone re-binds it on the server.
-        Promise.all([forgetPushToken(), forgetVoipCalls()])
+        Promise.all([forgetPushToken(), forgetVoipCalls(), stopLocationTracking(null)])
           .then(() => clearSessionRef.current())
           .finally(() => {
             expiring = false;
@@ -384,6 +390,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const updateLocationSharingSettings = async (
+    patch: Partial<LocationSharingConfig>,
+  ): Promise<LocationSharingConfig | null> => {
+    if (!token) return null;
+    try {
+      const response = await fetch(`${API_URL}/location/settings`, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(patch),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      const saved: LocationSharingConfig | undefined = data?.settings;
+      if (saved) {
+        applyUserSetting('locationSharing', JSON.stringify(saved));
+        return saved;
+      }
+      return null;
+    } catch (e) {
+      console.error('Failed to update location sharing settings', e);
+      return null;
+    }
+  };
+
   const updateEmployeeStatus = (userId: number, status: string) => {
     setCompanyEmployees((prev) => {
       let changed = false;
@@ -401,7 +435,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ token, user, isLoading, companySettings, companyServices, companyTags, companyEmployees, companyPhones, smsDlcApproved, isStaff, callsUnread, setCallsUnread, mentionsUnread, setMentionsUnread, mentionableUserIds, login, logout, fetchInitialData, updateUserSetting, updateEmployeeStatus }}
+      value={{ token, user, isLoading, companySettings, companyServices, companyTags, companyEmployees, companyPhones, smsDlcApproved, isStaff, callsUnread, setCallsUnread, mentionsUnread, setMentionsUnread, mentionableUserIds, login, logout, fetchInitialData, updateUserSetting, updateLocationSharingSettings, updateEmployeeStatus }}
     >
       {children}
     </AuthContext.Provider>
