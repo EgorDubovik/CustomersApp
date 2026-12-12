@@ -15,6 +15,8 @@ import { ToastProvider } from '@/context/ToastContext';
 import { useAppStateActive } from '@/hooks/useAppStateActive';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { useOpenCallScreen } from '@/hooks/useActiveCall';
+import { useLocationTracking } from '@/hooks/useLocationTracking';
+import '@/utils/locationTracking';
 import { ActiveCallBanner } from '@/components/ActiveCallBanner';
 import { SettingsProvider, useSettings } from '@/context/SettingsContext';
 
@@ -83,6 +85,9 @@ function RootLayoutNav() {
 
   // Answered call or back to the app mid-call — show the in-call screen
   useOpenCallScreen();
+
+  // Keep technician live location sharing synced with schedule and battery
+  useLocationTracking();
 
   useEffect(() => {
     if (isLoading || isSettingsLoading) return;

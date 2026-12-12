@@ -4,9 +4,22 @@ import Colors from '@/constants/Colors';
 import { useAuth } from '@/context/AuthContext';
 import { AppTheme, NavigationMap, useSettings } from '@/context/SettingsContext';
 import { useToast } from '@/context/ToastContext';
+import {
+  dateToTimeString,
+  formatScheduleStatus,
+  formatTime12h,
+  getDeviceTimezone,
+  isWithinLocationSchedule,
+  LocationSharingConfig,
+  parseLocationSharingConfig,
+  timeStringToDate,
+  WEEKDAY_CHIPS,
+} from '@/utils/locationSharing';
+import { isLocationTrackingSupported, requestLocationPermissions } from '@/utils/locationTracking';
+import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { SymbolView } from 'expo-symbols';
-import React from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch } from 'react-native';
 
 interface SegmentedControlProps<T> {
   options: { label: string; value: T }[];
@@ -107,21 +120,24 @@ function SettingSection({ title, children }: { title: string; children: React.Re
         lightColor="#ffffff"
         darkColor="#18181b"
       >
-        {React.Children.map(children, (child, index) => {
-          const isLast = index === React.Children.count(children) - 1;
-          return (
-            <View key={index} lightColor="transparent" darkColor="transparent">
-              {child}
-              {!isLast && (
-                <View
-                  style={styles.rowSeparator}
-                  lightColor="#e2e8f0"
-                  darkColor="#27272a"
-                />
-              )}
-            </View>
-          );
-        })}
+        {(() => {
+          const validChildren = React.Children.toArray(children);
+          return validChildren.map((child, index) => {
+            const isLast = index === validChildren.length - 1;
+            return (
+              <View key={index} lightColor="transparent" darkColor="transparent">
+                {child}
+                {!isLast && (
+                  <View
+                    style={styles.rowSeparator}
+                    lightColor="#e2e8f0"
+                    darkColor="#27272a"
+                  />
+                )}
+              </View>
+            );
+          });
+        })()}
       </View>
     </View>
   );
@@ -129,11 +145,87 @@ function SettingSection({ title, children }: { title: string; children: React.Re
 
 export default function SettingsScreen() {
   const { theme, setTheme, navigationMap, setNavigationMap } = useSettings();
-  const { logout, user, updateUserSetting } = useAuth();
+  const { logout, user, updateUserSetting, updateLocationSharingSettings } = useAuth();
   const { showToast } = useToast();
   const colorScheme = useColorScheme();
   const bg = Colors[colorScheme].background;
   const isDark = colorScheme === 'dark';
+
+  const [savingLocation, setSavingLocation] = useState(false);
+  const [activeTimePicker, setActiveTimePicker] = useState<'start' | 'end' | null>(null);
+
+  const locationConfig = useMemo(
+    () => parseLocationSharingConfig(user?.settings?.locationSharing),
+    [user?.settings?.locationSharing],
+  );
+  const locationActiveNow = isWithinLocationSchedule(locationConfig);
+  const locationStatusText = formatScheduleStatus(locationConfig);
+
+  const saveLocationPatch = async (patch: Partial<LocationSharingConfig>) => {
+    setSavingLocation(true);
+    try {
+      const saved = await updateLocationSharingSettings({
+        timezone: locationConfig.timezone || getDeviceTimezone(),
+        ...patch,
+      });
+      if (!saved) {
+        showToast({ message: 'Could not save location setting', type: 'error' });
+      }
+    } finally {
+      setSavingLocation(false);
+    }
+  };
+
+  const handleToggleLocationEnabled = async (nextEnabled: boolean) => {
+    if (!nextEnabled) {
+      await saveLocationPatch({ enabled: false });
+      return;
+    }
+
+    if (isLocationTrackingSupported) {
+      const perms = await requestLocationPermissions();
+      if (!perms.foreground) {
+        Alert.alert(
+          'Location Permission Required',
+          'Please enable Location Access in your device settings to share your live location with the team.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open Settings', onPress: () => Linking.openSettings().catch(() => {}) },
+          ],
+        );
+        return;
+      }
+      if (!perms.background) {
+        Alert.alert(
+          'Background Location Optional',
+          'You granted "While Using App". Your location will update while ApexFlow is open. To keep updating when minimized, choose "Always" in device settings.',
+          [
+            { text: 'OK' },
+            { text: 'Device Settings', onPress: () => Linking.openSettings().catch(() => {}) },
+          ],
+        );
+      }
+    }
+
+    await saveLocationPatch({ enabled: true, timezone: getDeviceTimezone() });
+  };
+
+  const handleToggleDay = (day: number) => {
+    const exists = locationConfig.days.includes(day);
+    const nextDays = exists
+      ? locationConfig.days.filter((d) => d !== day)
+      : [...locationConfig.days, day].sort((a, b) => a - b);
+    saveLocationPatch({ days: nextDays });
+  };
+
+  const handleTimeChange = (field: 'start' | 'end', event: DateTimePickerEvent, selected?: Date) => {
+    if (Platform.OS === 'android') {
+      setActiveTimePicker(null);
+    }
+    if (event.type === 'dismissed' || !selected) return;
+    const hhmm = dateToTimeString(selected);
+    saveLocationPatch(field === 'start' ? { startTime: hhmm } : { endTime: hhmm });
+  };
 
   // Server-side user settings; missing means on — the backend defaults both to 'true'
   const isOn = (key: string) => user?.settings?.[key] !== 'false';
@@ -245,6 +337,169 @@ export default function SettingsScreen() {
           subtitle="Shows a prompt to finish the appointment once the balance is fully paid"
           rightElement={notificationSwitch('finishAppointmentPrompt')}
         />
+      </SettingSection>
+
+      <SettingSection title="Location Sharing">
+        <SettingRow
+          iconName={{
+            ios: 'location.fill',
+            android: 'my_location',
+            web: 'my_location',
+          }}
+          title="Share My Location"
+          subtitle={locationStatusText}
+          rightElement={
+            <Switch
+              value={locationConfig.enabled}
+              disabled={savingLocation}
+              onValueChange={handleToggleLocationEnabled}
+              trackColor={{ true: locationActiveNow ? '#10b981' : Colors[colorScheme].tint }}
+            />
+          }
+        />
+
+        {locationConfig.enabled && (
+          <SettingRow
+            iconName={{
+              ios: 'person.2.fill',
+              android: 'group',
+              web: 'group',
+            }}
+            title="Visible to Technicians"
+            subtitle="Dispatchers and admins can always see you during active hours"
+            rightElement={
+              <Switch
+                value={locationConfig.shareWithTechnicians}
+                disabled={savingLocation}
+                onValueChange={(val) => saveLocationPatch({ shareWithTechnicians: val })}
+                trackColor={{ true: Colors[colorScheme].tint }}
+              />
+            }
+          />
+        )}
+
+        {locationConfig.enabled && (
+          <SettingRow
+            iconName={{
+              ios: 'clock',
+              android: 'schedule',
+              web: 'schedule',
+            }}
+            title="Working Hours Schedule"
+            subtitle="Automatically stop sharing outside your work hours"
+            rightElement={
+              <Switch
+                value={locationConfig.scheduleEnabled}
+                disabled={savingLocation}
+                onValueChange={(val) => saveLocationPatch({ scheduleEnabled: val })}
+                trackColor={{ true: Colors[colorScheme].tint }}
+              />
+            }
+          />
+        )}
+
+        {locationConfig.enabled && locationConfig.scheduleEnabled && (
+          <View style={styles.scheduleBlock} lightColor="#ffffff" darkColor="#18181b">
+            <Text style={[styles.scheduleLabel, { color: isDark ? '#a1a1aa' : '#64748b' }]}>
+              Active Days
+            </Text>
+            <View style={styles.daysRow} lightColor="transparent" darkColor="transparent">
+              {WEEKDAY_CHIPS.map(({ day, short }) => {
+                const selected = locationConfig.days.includes(day);
+                return (
+                  <Pressable
+                    key={day}
+                    disabled={savingLocation}
+                    onPress={() => handleToggleDay(day)}
+                    style={({ pressed }) => [
+                      styles.dayChip,
+                      {
+                        backgroundColor: selected
+                          ? Colors[colorScheme].tint
+                          : isDark
+                            ? '#27272a'
+                            : '#f1f5f9',
+                        opacity: pressed ? 0.75 : 1,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.dayChipText,
+                        { color: selected ? '#ffffff' : isDark ? '#d4d4d8' : '#334155' },
+                      ]}
+                    >
+                      {short}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View style={styles.timeRangeRow} lightColor="transparent" darkColor="transparent">
+              <Pressable
+                onPress={() => setActiveTimePicker(activeTimePicker === 'start' ? null : 'start')}
+                style={({ pressed }) => [
+                  styles.timeBtn,
+                  {
+                    backgroundColor: isDark ? '#27272a' : '#f1f5f9',
+                    borderColor: activeTimePicker === 'start' ? Colors[colorScheme].tint : 'transparent',
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.timeBtnLabel, { color: isDark ? '#a1a1aa' : '#64748b' }]}>From</Text>
+                <Text style={[styles.timeBtnValue, { color: Colors[colorScheme].text }]}>
+                  {formatTime12h(locationConfig.startTime)}
+                </Text>
+              </Pressable>
+
+              <Text style={[styles.timeDash, { color: isDark ? '#71717a' : '#94a3b8' }]}>–</Text>
+
+              <Pressable
+                onPress={() => setActiveTimePicker(activeTimePicker === 'end' ? null : 'end')}
+                style={({ pressed }) => [
+                  styles.timeBtn,
+                  {
+                    backgroundColor: isDark ? '#27272a' : '#f1f5f9',
+                    borderColor: activeTimePicker === 'end' ? Colors[colorScheme].tint : 'transparent',
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.timeBtnLabel, { color: isDark ? '#a1a1aa' : '#64748b' }]}>To</Text>
+                <Text style={[styles.timeBtnValue, { color: Colors[colorScheme].text }]}>
+                  {formatTime12h(locationConfig.endTime)}
+                </Text>
+              </Pressable>
+            </View>
+
+            {activeTimePicker && Platform.OS !== 'web' && (
+              <View style={styles.pickerWrap} lightColor="transparent" darkColor="transparent">
+                <DateTimePicker
+                  value={timeStringToDate(
+                    activeTimePicker === 'start' ? locationConfig.startTime : locationConfig.endTime,
+                  )}
+                  mode="time"
+                  display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                  onChange={(e, date) => handleTimeChange(activeTimePicker, e, date)}
+                />
+                {Platform.OS === 'ios' && (
+                  <Pressable
+                    onPress={() => setActiveTimePicker(null)}
+                    style={[styles.pickerDoneBtn, { backgroundColor: Colors[colorScheme].tint }]}
+                  >
+                    <Text style={styles.pickerDoneText}>Done</Text>
+                  </Pressable>
+                )}
+              </View>
+            )}
+
+            <Text style={[styles.tzCaption, { color: isDark ? '#71717a' : '#94a3b8' }]}>
+              Timezone: {locationConfig.timezone}
+            </Text>
+          </View>
+        )}
       </SettingSection>
 
       <SettingSection title="Account">
@@ -379,5 +634,76 @@ const styles = StyleSheet.create({
   segmentText: {
     fontSize: 13,
     fontWeight: '500',
+  },
+  scheduleBlock: {
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    gap: 12,
+  },
+  scheduleLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  daysRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  dayChip: {
+    flex: 1,
+    height: 34,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dayChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  timeRangeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  timeBtn: {
+    flex: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1.5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  timeBtnLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  timeBtnValue: {
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  timeDash: {
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  pickerWrap: {
+    alignItems: 'center',
+    gap: 8,
+  },
+  pickerDoneBtn: {
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  pickerDoneText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  tzCaption: {
+    fontSize: 11,
   },
 });
