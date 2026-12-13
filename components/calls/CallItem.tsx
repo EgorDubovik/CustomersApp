@@ -8,7 +8,8 @@ import { linkify } from '@/utils/linkify';
 import AudioPlayer from './AudioPlayer';
 import { callsPalette, callsStyles as styles } from './styles';
 import { ICall, ICallComment } from './types';
-import { formatCallDuration, formatClock, getCallAttribution } from './helpers';
+import { formatCallDuration, formatClock, getCallAttribution, getCallSummaryState, pendingTimeLeftMs } from './helpers';
+import IndeterminateBar from './IndeterminateBar';
 import CommentsSheet from './CommentsSheet';
 import HoldableBubble, { type BubbleAction, type HoldableBubbleHandle } from './HoldableBubble';
 import CommentsBadge from './CommentsBadge';
@@ -20,6 +21,8 @@ interface Props {
   isDark: boolean;
   onCommentsChange: (call: ICall, comments: ICallComment[]) => void;
   onShowTranscription: (callId: string) => void;
+  /** "Request call summary": send the recording to AI transcription */
+  onRequestSummary: (call: ICall) => Promise<void>;
   /** Opened from a push / Mentions: comments start open and this one is highlighted */
   focusKey?: string | null;
   focusCommentId?: string | null;
@@ -38,11 +41,33 @@ const useElapsedSeconds = (since: string | null | undefined, enabled: boolean) =
   return seconds;
 };
 
-export default function CallItem({ call, isDark, onCommentsChange, onShowTranscription, focusKey, focusCommentId }: Props) {
+export default function CallItem({ call, isDark, onCommentsChange, onShowTranscription, onRequestSummary, focusKey, focusCommentId }: Props) {
   const c = isDark ? callsPalette.dark : callsPalette.light;
   const { showToast } = useToast();
 
   const [showSummary, setShowSummary] = useState(false);
+
+  // AI summary: loading bar while the worker has it, error with retry, or a request button.
+  // Waiting longer than the timeout counts as a failure — re-render when it runs out so the bar doesn't spin forever.
+  const [, setSummaryTick] = useState(0);
+  const [requestingSummary, setRequestingSummary] = useState(false);
+  const summaryState = getCallSummaryState(call);
+  useEffect(() => {
+    if (summaryState !== 'pending') return;
+    const t = setTimeout(() => setSummaryTick((v) => v + 1), Math.max(0, pendingTimeLeftMs(call)) + 1000);
+    return () => clearTimeout(t);
+  }, [summaryState, call.ai_requested_at]);
+  const requestSummary = async () => {
+    if (requestingSummary) return;
+    setRequestingSummary(true);
+    try {
+      await onRequestSummary(call);
+    } finally {
+      setRequestingSummary(false);
+    }
+  };
+  const summaryLoading = summaryState !== 'ready' && (summaryState === 'pending' || requestingSummary);
+  const summaryRequestable = !requestingSummary && (summaryState === 'failed' || summaryState === 'requestable');
   // Comments sheet: open, and the screen Y it rises from (null → from the bottom)
   const [commentsFrom, setCommentsFrom] = useState<{ y: number | null } | null>(null);
   const bubbleRef = useRef<HoldableBubbleHandle>(null);
@@ -192,13 +217,28 @@ export default function CallItem({ call, isDark, onCommentsChange, onShowTranscr
               {!!hangupLabel && <Text style={[styles.metaText, { color: c.textFaint }]}>· {hangupLabel}</Text>}
               <CommentsBadge count={commentsCount} active={!!commentsFrom} c={c} onPress={openComments} />
             </View>
-            {!!call.ai_details?.summary && (
+            {summaryState === 'ready' && (
               <Pressable
                 onPress={() => setShowSummary((v) => !v)}
                 hitSlop={6}
               >
                 <Text style={[styles.metaLink, { color: showSummary ? c.primary : c.textMuted }]}>Call summary</Text>
               </Pressable>
+            )}
+            {summaryLoading && (
+              <View accessibilityRole="progressbar" accessibilityLabel="Generating call summary" style={{ alignItems: isOutgoing ? 'flex-start' : 'flex-end', gap: 4 }}>
+                <Text style={[styles.metaText, { color: c.textMuted }]}>Generating summary…</Text>
+                <IndeterminateBar color={c.primary} trackColor={c.primaryMuted} />
+              </View>
+            )}
+            {summaryRequestable && (
+              // Shrinks and wraps: next to the time and comments badge a narrow screen has little room
+              <View style={{ flexShrink: 1, flexDirection: isOutgoing ? 'row-reverse' : 'row', flexWrap: 'wrap', justifyContent: isOutgoing ? 'flex-start' : 'flex-end', alignItems: 'center', columnGap: 6 }}>
+                {summaryState === 'failed' && <Text style={[styles.metaText, { color: c.danger, fontWeight: '600' }]}>Summary failed</Text>}
+                <Pressable onPress={requestSummary} hitSlop={6} accessibilityRole="button">
+                  <Text style={[styles.metaLink, { color: c.primary }]}>Request call summary</Text>
+                </Pressable>
+              </View>
             )}
           </View>
 

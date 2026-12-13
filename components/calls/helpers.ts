@@ -1,6 +1,6 @@
 import { formatDate } from '@/components/scheduler/utils/TimeHelper';
 import { CompanyPhone } from '@/context/AuthContext';
-import { ICall, IConversation, ISmsMessage } from './types';
+import { CallAiStatus, ICall, IConversation, ISmsMessage } from './types';
 
 export const formatPhoneNumber = (phone: string | null | undefined): string => {
   if (!phone) return '';
@@ -194,6 +194,58 @@ export const applyVoicemailTranscription = (conv: IConversation, event: Voicemai
     ...conv,
     calls: inCalls ? conv.calls?.map((c) => (c.id === event.callId ? { ...c, voicemail_transcription: text } : c)) : conv.calls,
     last_call: inLastCall && conv.last_call ? { ...conv.last_call, voicemail_transcription: text } : conv.last_call,
+  };
+};
+
+// ─── Call summary (AI transcription) ─────────────────────────────────────────
+// Mirrors frontend/src/pages/Calls/helpres/callAiStatus.ts
+
+/** How long we wait for the transcription worker; longer means it died silently. Same value on the backend. */
+export const CALL_AI_PENDING_TIMEOUT_MS = 15 * 60 * 1000;
+
+/** Body of the `call.ai.status` socket event */
+export interface CallAiStatusEvent {
+  callId: string;
+  conversationId: string;
+  companyId?: number;
+  ai_status: CallAiStatus;
+  ai_requested_at: string | null;
+}
+
+/**
+ * What to show under the call where "Call summary" lives:
+ * ready — the summary; pending — loading bar; failed — error + "Request call summary";
+ * requestable — a recording nobody summarized, "Request call summary"; none — no recording.
+ */
+export type CallSummaryState = 'ready' | 'pending' | 'failed' | 'requestable' | 'none';
+
+/** Time left to wait for the worker; without a timestamp — the whole timeout */
+export const pendingTimeLeftMs = (call: Pick<ICall, 'ai_requested_at'>, now = Date.now()): number => {
+  if (!call.ai_requested_at) return CALL_AI_PENDING_TIMEOUT_MS;
+  const requestedAt = new Date(call.ai_requested_at).getTime();
+  if (Number.isNaN(requestedAt)) return CALL_AI_PENDING_TIMEOUT_MS;
+  return requestedAt + CALL_AI_PENDING_TIMEOUT_MS - now;
+};
+
+export const getCallSummaryState = (call: Pick<ICall, 'recording_url' | 'ai_status' | 'ai_requested_at' | 'ai_details'>, now = Date.now()): CallSummaryState => {
+  if (call.ai_details?.summary) return 'ready';
+  if (!call.recording_url) return 'none';
+  if (call.ai_status === 'pending') return pendingTimeLeftMs(call, now) > 0 ? 'pending' : 'failed';
+  if (call.ai_status === 'failed') return 'failed';
+  return 'requestable';
+};
+
+/** Put a transcription status into the matching call — in the open feed and in the list preview */
+export const applyCallAiStatus = (conv: IConversation, event: Pick<CallAiStatusEvent, 'callId' | 'conversationId' | 'ai_status' | 'ai_requested_at'>): IConversation => {
+  if (event.conversationId && conv.id !== event.conversationId) return conv;
+  const inCalls = conv.calls?.some((c) => c.id === event.callId) ?? false;
+  const inLastCall = conv.last_call?.id === event.callId;
+  if (!inCalls && !inLastCall) return conv;
+  const patch = (c: ICall): ICall => ({ ...c, ai_status: event.ai_status, ai_requested_at: event.ai_requested_at ?? c.ai_requested_at ?? null });
+  return {
+    ...conv,
+    calls: inCalls ? conv.calls?.map((c) => (c.id === event.callId ? patch(c) : c)) : conv.calls,
+    last_call: inLastCall && conv.last_call ? patch(conv.last_call) : conv.last_call,
   };
 };
 

@@ -13,6 +13,9 @@ export interface ICallComment {
 
 export type CallHungUpBy = 'caller' | 'dispatcher' | 'customer' | 'system';
 
+/** Where the recording's AI transcription is: pending — at the worker, failed — didn't work, completed — summary arrived; null — never sent */
+export type CallAiStatus = 'pending' | 'failed' | 'completed';
+
 export interface ITimelineUser {
   id: number | string;
   name: string;
@@ -34,6 +37,9 @@ export interface ICall {
   recording_url: string | null;
   /** true — recording was on and the file is coming; false — off; null — unknown (legacy / OpenPhone) */
   recording_expected: boolean | null;
+  ai_status?: CallAiStatus | null;
+  /** When the recording was last sent for transcription (ISO) */
+  ai_requested_at?: string | null;
   voicemail_url: string | null;
   voicemail_duration: number | null;
   voicemail_transcription?: string | null;

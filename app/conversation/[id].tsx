@@ -21,7 +21,7 @@ import RelatedConversationsButton from '@/components/calls/RelatedConversationsB
 import DropdownMenu, { type DropdownItem } from '@/components/calls/DropdownMenu';
 import { callsPalette, callsStyles as styles } from '@/components/calls/styles';
 import { ICall, ICallComment, IConversation, ISmsMedia, ISmsMessage, TimelineItem } from '@/components/calls/types';
-import { applyConversationRead, applyVoicemailTranscription, formatPhoneNumber, getCompanyPhone, getCustomerPhone, getEmployeeByPhone, getMatchedCompanyPhone, isSameDay, mergeCallIntoConversation, mergeSmsIntoConversation, replaceOptimisticSms, updateOptimisticSms, type VoicemailTranscribedEvent } from '@/components/calls/helpers';
+import { applyCallAiStatus, applyConversationRead, applyVoicemailTranscription, type CallAiStatusEvent, formatPhoneNumber, getCompanyPhone, getCustomerPhone, getEmployeeByPhone, getMatchedCompanyPhone, isSameDay, mergeCallIntoConversation, mergeSmsIntoConversation, replaceOptimisticSms, updateOptimisticSms, type VoicemailTranscribedEvent } from '@/components/calls/helpers';
 
 const PAGE_SIZE = 15;
 
@@ -147,10 +147,18 @@ export default function ConversationScreen() {
     if (message?.conversation_id !== id) return;
     setConversation((prev) => (prev ? mergeSmsIntoConversation(prev, message) : prev));
   });
-  useSocketEvent<{ callId: string; summary: string; transcription: string }>('call.ai.updated', ({ callId, summary, transcription }) => {
+  useSocketEvent<{ callId: string; summary: string; transcription: string; ai_status?: ICall['ai_status'] }>('call.ai.updated', ({ callId, summary, transcription, ai_status }) => {
+    // Summary arrived — the loading bar under the call turns into "Call summary"
     setConversation((prev) =>
-      prev ? { ...prev, calls: prev.calls?.map((x) => (x.id === callId ? { ...x, ai_details: { ...(x.ai_details ?? {}), summary, transcription } } : x)) } : prev,
+      prev
+        ? { ...prev, calls: prev.calls?.map((x) => (x.id === callId ? { ...x, ai_status: ai_status ?? 'completed', ai_details: { ...(x.ai_details ?? {}), summary, transcription } } : x)) }
+        : prev,
     );
+  });
+  // Recording went to the transcription worker or failed: loading bar or error with retry under the call
+  useSocketEvent<CallAiStatusEvent>('call.ai.status', (event) => {
+    if (event?.conversationId && event.conversationId !== id) return;
+    setConversation((prev) => (prev ? applyCallAiStatus(prev, event) : prev));
   });
   useSocketEvent<VoicemailTranscribedEvent>('call.voicemail.transcribed', (event) => {
     if (event?.conversationId && event.conversationId !== id) return;
@@ -164,6 +172,30 @@ export default function ConversationScreen() {
   const onCommentsChange = (call: ICall, comments: ICallComment[]) => {
     setConversation((prev) => (prev ? { ...prev, calls: prev.calls?.map((x) => (x.id === call.id ? { ...x, comments } : x)) } : prev));
   };
+  // "Request call summary": send the recording to AI transcription (first time or retry after a failure)
+  const requestCallSummary = useCallback(
+    async (call: ICall) => {
+      try {
+        const r = await fetch(`${API_URL}/calls/ai-summary/${encodeURIComponent(call.id)}`, { method: 'POST', headers: authHeaders });
+        const data = await r.json().catch(() => null);
+        if (!r.ok) {
+          // 503 — the recording never reached the worker: show the error right away, not after the socket echo
+          if (r.status === 503) {
+            setConversation((prev) => (prev ? applyCallAiStatus(prev, { callId: call.id, conversationId: call.conversation_id, ai_status: 'failed', ai_requested_at: null }) : prev));
+          }
+          throw new Error(data?.message || 'Could not request call summary');
+        }
+        // Don't wait for our own socket echo: the loading bar shows up at once
+        setConversation((prev) =>
+          prev ? applyCallAiStatus(prev, { callId: call.id, conversationId: call.conversation_id, ai_status: data?.ai_status ?? 'pending', ai_requested_at: data?.ai_requested_at ?? null }) : prev,
+        );
+      } catch (err: any) {
+        showToast({ message: err?.message || 'Could not request call summary', type: 'error' });
+      }
+    },
+    [authHeaders, showToast],
+  );
+
   const onMessageCommentsChange = (message: ISmsMessage, comments: ICallComment[]) => {
     setConversation((prev) => (prev ? { ...prev, messages: prev.messages?.map((x) => (x.id === message.id ? { ...x, comments } : x)) } : prev));
   };
@@ -356,6 +388,7 @@ export default function ConversationScreen() {
             isDark={isDark}
             onCommentsChange={onCommentsChange}
             onShowTranscription={setTranscriptionCallId}
+            onRequestSummary={requestCallSummary}
             focusKey={isFocused(item) ? focus!.key : null}
             focusCommentId={isFocused(item) ? focus!.commentId : null}
           />
