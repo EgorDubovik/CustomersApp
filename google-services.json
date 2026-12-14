@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "700272832721",
+    "project_id": "apexflow-45bd9",
+    "storage_bucket": "apexflow-45bd9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:700272832721:android:55f721e774fe13c4b495f0",
+        "android_client_info": {
+          "package_name": "com.childofbelarus.apexflow"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCO8VkMTDAD-75R5bAVD9isI1PHbx2YD5g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -16,7 +16,16 @@
  *
  * `aps-environment` добавляет плагин expo-notifications.
  */
-const { withAppDelegate, withInfoPlist } = require('expo/config-plugins');
+const fs = require('fs');
+const path = require('path');
+const {
+  withAndroidManifest,
+  withAppBuildGradle,
+  withAppDelegate,
+  withDangerousMod,
+  withInfoPlist,
+  withMainActivity,
+} = require('expo/config-plugins');
 
 const MARK = '// @voip-calls';
 
@@ -81,7 +90,160 @@ function withVoipAppDelegate(config) {
   });
 }
 
+// ─── Android VoIP (TelnyxMainActivity + FCM service + notification action receiver) ───
+
+function patchMainActivity(src) {
+  if (src.includes(MARK)) return src;
+
+  src = insertOnce(
+    src,
+    /import com\.facebook\.react\.ReactActivity\b/,
+    `\nimport com.telnyx.react_voice_commons.TelnyxMainActivity ${MARK}`,
+  );
+  src = src.replace(/class MainActivity\s*:\s*ReactActivity\(\)/, 'class MainActivity : TelnyxMainActivity()');
+  return src;
+}
+
+function withAndroidVoipMainActivity(config) {
+  return withMainActivity(config, (cfg) => {
+    cfg.modResults.contents = patchMainActivity(cfg.modResults.contents);
+    return cfg;
+  });
+}
+
+function withAndroidVoipClasses(config) {
+  return withDangerousMod(config, [
+    'android',
+    async (cfg) => {
+      const pkg = cfg.android?.package || 'com.childofbelarus.apexflow';
+      const javaDir = path.join(cfg.modRequest.platformProjectRoot, 'app', 'src', 'main', 'java', ...pkg.split('.'));
+      fs.mkdirSync(javaDir, { recursive: true });
+
+      const fcmService = `package ${pkg}
+
+import com.google.firebase.messaging.RemoteMessage
+import com.telnyx.react_voice_commons.TelnyxFirebaseMessagingService
+import expo.modules.notifications.service.delegates.FirebaseMessagingDelegate
+
+/**
+ * Routes incoming Telnyx VoIP call pushes to Telnyx SDK and delegates all
+ * other FCM messages (chat, appointments, etc.) to expo-notifications.
+ */
+class ApexFlowFirebaseMessagingService : TelnyxFirebaseMessagingService() {
+  private val expoDelegate by lazy { FirebaseMessagingDelegate(this) }
+
+  override fun handleNonTelnyxMessage(remoteMessage: RemoteMessage) {
+    expoDelegate.onMessageReceived(remoteMessage)
+  }
+
+  override fun handleTokenRefresh(token: String) {
+    super.handleTokenRefresh(token)
+    expoDelegate.onNewToken(token)
+  }
+
+  override fun onDeletedMessages() {
+    super.onDeletedMessages()
+    expoDelegate.onDeletedMessages()
+  }
+}
+`;
+
+      const actionReceiver = `package ${pkg}
+
+import com.telnyx.react_voice_commons.TelnyxNotificationActionReceiver
+
+class ApexFlowNotificationActionReceiver : TelnyxNotificationActionReceiver()
+`;
+
+      fs.writeFileSync(path.join(javaDir, 'ApexFlowFirebaseMessagingService.kt'), fcmService, 'utf8');
+      fs.writeFileSync(path.join(javaDir, 'ApexFlowNotificationActionReceiver.kt'), actionReceiver, 'utf8');
+      return cfg;
+    },
+  ]);
+}
+
+function withAndroidVoipManifest(config) {
+  return withAndroidManifest(config, (cfg) => {
+    const manifest = cfg.modResults.manifest;
+    if (!manifest.$['xmlns:tools']) {
+      manifest.$['xmlns:tools'] = 'http://schemas.android.com/tools';
+    }
+    const app = manifest.application?.[0];
+    if (!app) return cfg;
+
+    app.service = app.service || [];
+    app.receiver = app.receiver || [];
+
+    // Register our unified FCM service (Telnyx VoIP + Expo notifications delegate)
+    if (!app.service.some((s) => s.$?.['android:name'] === '.ApexFlowFirebaseMessagingService')) {
+      app.service.push({
+        $: {
+          'android:name': '.ApexFlowFirebaseMessagingService',
+          'android:exported': 'false',
+        },
+        'intent-filter': [
+          {
+            $: { 'android:priority': '100' },
+            action: [{ $: { 'android:name': 'com.google.firebase.MESSAGING_EVENT' } }],
+          },
+        ],
+      });
+    }
+
+    // Remove Expo's default FCM service so every FCM push goes through ApexFlowFirebaseMessagingService once
+    if (!app.service.some((s) => s.$?.['android:name'] === 'expo.modules.notifications.service.ExpoFirebaseMessagingService')) {
+      app.service.push({
+        $: {
+          'android:name': 'expo.modules.notifications.service.ExpoFirebaseMessagingService',
+          'tools:node': 'remove',
+        },
+      });
+    }
+
+    // Register Answer/Decline notification action receiver
+    if (!app.receiver.some((r) => r.$?.['android:name'] === '.ApexFlowNotificationActionReceiver')) {
+      app.receiver.push({
+        $: {
+          'android:name': '.ApexFlowNotificationActionReceiver',
+          'android:exported': 'false',
+        },
+        'intent-filter': [
+          {
+            action: [
+              { $: { 'android:name': 'ANSWER_CALL' } },
+              { $: { 'android:name': 'REJECT_CALL' } },
+            ],
+          },
+        ],
+      });
+    }
+
+    return cfg;
+  });
+}
+
+function withAndroidVoipBuildGradle(config) {
+  return withAppBuildGradle(config, (cfg) => {
+    const dep = 'implementation("com.google.firebase:firebase-messaging:25.0.1")';
+    if (!cfg.modResults.contents.includes('com.google.firebase:firebase-messaging')) {
+      cfg.modResults.contents = insertOnce(
+        cfg.modResults.contents,
+        /dependencies\s*\{/,
+        `\n    ${dep} ${MARK}`,
+      );
+    }
+    return cfg;
+  });
+}
+
 module.exports = function withVoipCalls(config) {
-  return withVoipAppDelegate(withBackgroundModes(config));
+  config = withBackgroundModes(config);
+  config = withVoipAppDelegate(config);
+  config = withAndroidVoipMainActivity(config);
+  config = withAndroidVoipClasses(config);
+  config = withAndroidVoipManifest(config);
+  config = withAndroidVoipBuildGradle(config);
+  return config;
 };
 module.exports.patchAppDelegate = patchAppDelegate;
+module.exports.patchMainActivity = patchMainActivity;

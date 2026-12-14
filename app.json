@@ -17,6 +17,9 @@
       "buildNumber": "17"
     },
     "android": {
+      "package": "com.childofbelarus.apexflow",
+      "versionCode": 1,
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
