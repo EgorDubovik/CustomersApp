@@ -79,7 +79,10 @@ async function fetchSipCredentials(authToken: string): Promise<{ sip_username: s
 
 export async function startVoipCalls(authToken: string): Promise<void> {
   log('Enabling incoming and outgoing calls on Android');
-  await ensureMicrophonePermission();
+  // Do NOT request RECORD_AUDIO here: on a fresh install, usePushNotifications() opens
+  // the Android POST_NOTIFICATIONS dialog at the exact same moment, causing a second
+  // concurrent PermissionsAndroid.request() to hang and block Telnyx login.
+  // Microphone permission is requested on-demand when placing or answering a call.
   const fcmToken = await getFcmToken();
   if (!fcmToken) console.warn('[voip-android] No FCM token yet: calls will ring only while the app is open');
 
