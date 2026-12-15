@@ -78,10 +78,12 @@ export async function labelIncomingCall(
   await CallKit.updateCall(uuid, formatted, formatted).catch(() => false);
 
   // Звонит свой техник — помечаем, чтобы не спутать с клиентом. Сотрудники уже
-  // лежат в приложении, сеть для этого не нужна.
+  // лежат в приложении, сеть для этого не нужна. В handle тоже передаём имя, а не
+  // номер: иначе iOS CallKit находит номер в личных Контактах и перезаписывает подпись.
   const employee = getEmployeeByPhone(number, employees);
   if (employee) {
-    await CallKit.updateCall(uuid, `${employee.name} (tech)`, formatted).catch(() => false);
+    const label = `${employee.name} (tech)`;
+    await CallKit.updateCall(uuid, label, label).catch(() => false);
     return;
   }
 
@@ -90,6 +92,6 @@ export async function labelIncomingCall(
   const name = await findCustomerName(number, authToken);
   // Звонок мог закончиться, пока искали: обновлять уже нечего.
   if (name && callKitCoordinator.getWebRTCCall(uuid)) {
-    await CallKit.updateCall(uuid, name, formatted).catch(() => false);
+    await CallKit.updateCall(uuid, name, name).catch(() => false);
   }
 }
