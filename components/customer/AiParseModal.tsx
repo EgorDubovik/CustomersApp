@@ -132,7 +132,7 @@ export default function AiParseModal({ visible, onClose, onParsed, isDark }: Pro
 
   return (
     <Modal animationType="slide" transparent visible={visible} onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         <Pressable style={styles.overlay} onPress={onClose}>
           <Pressable onPress={(e) => e.stopPropagation()} style={[styles.card, { backgroundColor: c.modalBg, paddingBottom: Math.max(insets.bottom, 16) }]}>
             <View style={[styles.dragHandle, { backgroundColor: c.divider }]} />

@@ -295,17 +295,12 @@ export default function SmsComposer({ isDark, conversationId, companyPhone, reci
         </View>
       )}
 
-      {(recipientLabel || showCounter) && (
-        <View style={styles.composerMetaRow}>
-          <Text style={{ fontSize: 11, color: c.textFaint }} numberOfLines={1}>
-            {recipientLabel ? `SMS to ${recipientLabel}` : ''}
+      {showCounter && (
+        <View style={[styles.composerMetaRow, { justifyContent: 'flex-end' }]}>
+          <Text style={{ fontSize: 11, fontVariant: ['tabular-nums'], color: text.length > SMS_SEGMENT ? c.warning : c.textFaint }}>
+            {text.length}/{SMS_SEGMENT}
+            {segments > 1 ? ` · ${segments} parts` : ''}
           </Text>
-          {showCounter && (
-            <Text style={{ fontSize: 11, fontVariant: ['tabular-nums'], color: text.length > SMS_SEGMENT ? c.warning : c.textFaint }}>
-              {text.length}/{SMS_SEGMENT}
-              {segments > 1 ? ` · ${segments} parts` : ''}
-            </Text>
-          )}
         </View>
       )}
 

@@ -226,7 +226,7 @@ export default function CreateAppointmentScreen() {
   const sectionTitle = { fontSize: 13, fontWeight: '800' as const, color: c.textSecondary, letterSpacing: 0.4, marginBottom: 10 };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: c.bg }} keyboardVerticalOffset={90}>
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: c.bg }} keyboardVerticalOffset={90}>
       <Stack.Screen options={{ title: 'Create Appointment', headerTitleStyle: { fontWeight: '700' }, headerBackButtonDisplayMode: 'minimal', headerBackTitle: '' }} />
 
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">

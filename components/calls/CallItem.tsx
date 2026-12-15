@@ -98,6 +98,18 @@ export default function CallItem({ call, isDark, onCommentsChange, onShowTranscr
   const isWaitingForRecording = isCompleted && !hasRecord && recordingExpected && secondsSinceEnd < 30;
   const callDuration = call.duration_seconds > 0 ? formatCallDuration(call.duration_seconds) : '';
   const { actorLabel, actorColor, hangupLabel } = getCallAttribution(call);
+  // Keep actor label concise: left/right + bubble color already convey incoming vs outgoing
+  const compactActorLabel =
+    actorLabel && !actorLabel.startsWith('Declined by')
+      ? call.user?.name?.trim() || actorLabel
+      : actorLabel;
+  const missedLabel = isVoicemail
+    ? 'Missed call · voicemail'
+    : isOutgoing
+      ? call.hung_up_by === 'dispatcher'
+        ? 'Cancelled call'
+        : 'No answer'
+      : 'Missed call';
 
   // Bubble colours: outgoing = primary with white text, incoming = grey with dark text
   const bubbleBg = isOutgoing ? c.bubbleOut : c.bubbleIn;
@@ -144,9 +156,9 @@ export default function CallItem({ call, isDark, onCommentsChange, onShowTranscr
   const bubble = (onLongPress?: () => void) => (
     <View style={[styles.bubble, isOutgoing ? styles.bubbleOut : styles.bubbleIn, { backgroundColor: bubbleBg, maxWidth: '100%', gap: 8 }, !isOutgoing && { borderWidth: StyleSheet.hairlineWidth, borderColor: c.bubbleInBorder }]}>
       {isMissed && (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <SymbolView name={{ ios: 'phone.down.fill', android: 'phone_missed', web: 'phone_missed' }} size={18} tintColor={isOutgoing ? '#FECACA' : c.danger} />
-          <Text style={{ fontSize: 14, fontWeight: '700', color: isOutgoing ? '#FECACA' : c.danger }}>{isVoicemail ? 'Missed call · voicemail' : 'Missed call'}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+          <SymbolView name={{ ios: 'phone.down.fill', android: 'phone_missed', web: 'phone_missed' }} size={16} tintColor={isOutgoing ? 'rgba(255,255,255,0.85)' : c.danger} />
+          <Text style={{ fontSize: 13, fontWeight: '600', color: isOutgoing ? '#FFFFFF' : c.danger }}>{missedLabel}</Text>
         </View>
       )}
 
@@ -194,11 +206,11 @@ export default function CallItem({ call, isDark, onCommentsChange, onShowTranscr
   return (
     <View style={styles.callBlock}>
       <View style={{ flexDirection: 'row', justifyContent: isOutgoing ? 'flex-end' : 'flex-start' }}>
-        <View style={{ maxWidth: '92%', minWidth: 240 }}>
-          {!!actorLabel && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: isOutgoing ? 'flex-end' : 'flex-start', gap: 6, marginBottom: 4 }}>
+        <View style={{ maxWidth: '88%', ...(hasRecord || isLive ? { minWidth: 240 } : { alignItems: isOutgoing ? 'flex-end' : 'flex-start' }) }}>
+          {!!compactActorLabel && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: isOutgoing ? 'flex-end' : 'flex-start', gap: 5, marginBottom: 3, paddingHorizontal: 2 }}>
               <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: actorColor || c.textMuted }} />
-              <Text style={{ fontSize: 11, color: c.textMuted }} numberOfLines={1}>{actorLabel}</Text>
+              <Text style={{ fontSize: 11, fontWeight: '500', color: c.textMuted }} numberOfLines={1}>{compactActorLabel}</Text>
             </View>
           )}
           {/* ─── Bubble: hold it for the menu (comments, transcription) ─── */}
@@ -210,9 +222,9 @@ export default function CallItem({ call, isDark, onCommentsChange, onShowTranscr
             renderBubble={bubble}
           />
 
-          {/* ─── Meta row: time · summary ─── */}
-          <View style={[styles.bubbleMeta, { flexDirection: isOutgoing ? 'row-reverse' : 'row' }]}>
-            <View style={{ flexDirection: isOutgoing ? 'row-reverse' : 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          {/* ─── Meta row: natural reading order (time · hangup) + quiet single-chip summary action ─── */}
+          <View style={[styles.bubbleMeta, { flexDirection: isOutgoing ? 'row-reverse' : 'row', alignItems: 'center', columnGap: 10 }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, flexWrap: 'wrap', flexShrink: 1 }}>
               <TimeWithDate date={call.created_at} time={`at ${formatDate(call.created_at, 'hh:mm A')}`} style={[styles.metaText, { color: c.textFaint }]} />
               {!!hangupLabel && <Text style={[styles.metaText, { color: c.textFaint }]}>· {hangupLabel}</Text>}
               <CommentsBadge count={commentsCount} active={!!commentsFrom} c={c} onPress={openComments} />
@@ -221,24 +233,42 @@ export default function CallItem({ call, isDark, onCommentsChange, onShowTranscr
               <Pressable
                 onPress={() => setShowSummary((v) => !v)}
                 hitSlop={6}
+                style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 3, opacity: pressed ? 0.6 : 1 }]}
               >
-                <Text style={[styles.metaLink, { color: showSummary ? c.primary : c.textMuted }]}>Call summary</Text>
+                <SymbolView
+                  name={{ ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' }}
+                  size={11}
+                  tintColor={showSummary ? c.primary : c.textMuted}
+                />
+                <Text style={[styles.metaLink, { color: showSummary ? c.primary : c.textMuted }]}>Summary</Text>
               </Pressable>
             )}
             {summaryLoading && (
-              <View accessibilityRole="progressbar" accessibilityLabel="Generating call summary" style={{ alignItems: isOutgoing ? 'flex-start' : 'flex-end', gap: 4 }}>
-                <Text style={[styles.metaText, { color: c.textMuted }]}>Generating summary…</Text>
+              <View accessibilityRole="progressbar" accessibilityLabel="Generating call summary" style={{ alignItems: isOutgoing ? 'flex-start' : 'flex-end', gap: 3 }}>
+                <Text style={[styles.metaText, { color: c.textMuted }]}>Summarizing…</Text>
                 <IndeterminateBar color={c.primary} trackColor={c.primaryMuted} />
               </View>
             )}
             {summaryRequestable && (
-              // Shrinks and wraps: next to the time and comments badge a narrow screen has little room
-              <View style={{ flexShrink: 1, flexDirection: isOutgoing ? 'row-reverse' : 'row', flexWrap: 'wrap', justifyContent: isOutgoing ? 'flex-start' : 'flex-end', alignItems: 'center', columnGap: 6 }}>
-                {summaryState === 'failed' && <Text style={[styles.metaText, { color: c.danger, fontWeight: '600' }]}>Summary failed</Text>}
-                <Pressable onPress={requestSummary} hitSlop={6} accessibilityRole="button">
-                  <Text style={[styles.metaLink, { color: c.primary }]}>Request call summary</Text>
-                </Pressable>
-              </View>
+              <Pressable
+                onPress={requestSummary}
+                hitSlop={6}
+                accessibilityRole="button"
+                style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 3, opacity: pressed ? 0.6 : 1 }]}
+              >
+                <SymbolView
+                  name={
+                    summaryState === 'failed'
+                      ? { ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' }
+                      : { ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' }
+                  }
+                  size={11}
+                  tintColor={summaryState === 'failed' ? c.danger : c.textMuted}
+                />
+                <Text style={[styles.metaLink, { color: summaryState === 'failed' ? c.danger : c.textMuted }]}>
+                  {summaryState === 'failed' ? 'Retry' : 'Summary'}
+                </Text>
+              </Pressable>
             )}
           </View>
 

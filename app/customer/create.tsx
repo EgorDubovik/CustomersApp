@@ -144,7 +144,7 @@ export default function CreateCustomerScreen() {
   return (
     <KeyboardAvoidingView
       style={[styles.container, themeStyles.bg]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
       keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
     >
       <Stack.Screen
