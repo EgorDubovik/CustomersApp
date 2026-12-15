@@ -10,6 +10,7 @@ import {
   Alert,
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 import { useRouter } from 'expo-router';
 import { API_URL } from '@/constants/Config';
@@ -25,6 +26,7 @@ interface CopyModalProps {
 }
 
 export default function CopyModal({ visible, onClose, appointment, token, isDark }: CopyModalProps) {
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const c = isDark ? palette.dark : palette.light;
 
@@ -101,7 +103,7 @@ export default function CopyModal({ visible, onClose, appointment, token, isDark
       onRequestClose={onClose}
     >
       <Pressable style={styles.modalOverlay} onPress={onClose}>
-        <Pressable onPress={(e) => e.stopPropagation()} style={[styles.modalCard, { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', width: '100%' }]}>
+        <Pressable onPress={(e) => e.stopPropagation()} style={[styles.modalCard, { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', width: '100%', paddingBottom: Math.max(insets.bottom, 24) }]}>
           {/* Drag Handle */}
           <View {...panCopy.panHandlers} style={styles.modalDragArea}>
             <View style={styles.dragHandle} />

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 import { API_URL } from '@/constants/Config';
 import { useToast } from '@/context/ToastContext';
@@ -20,6 +21,7 @@ interface Props {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function SendInvoiceModal({ visible, onClose, appointment, resendInvoice, token, isDark, onSuccess }: Props) {
+  const insets = useSafeAreaInsets();
   const c = isDark ? palette.dark : palette.light;
   const { showToast } = useToast();
 
@@ -91,7 +93,7 @@ export default function SendInvoiceModal({ visible, onClose, appointment, resend
   return (
     <Modal animationType="slide" transparent visible={visible} onRequestClose={onClose}>
       <Pressable style={styles.modalOverlay} onPress={onClose}>
-        <Pressable onPress={(e) => e.stopPropagation()} style={[styles.modalCard, { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', maxHeight: '85%', width: '100%' }]}>
+        <Pressable onPress={(e) => e.stopPropagation()} style={[styles.modalCard, { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', maxHeight: '85%', width: '100%', paddingBottom: Math.max(insets.bottom, 24) }]}>
           <View style={styles.modalHeader}>
             <Text style={[styles.modalTitle, { color: c.text }]}>{isResend ? `Resend Invoice #${resendInvoice!.id}` : 'Send Invoice'}</Text>
             <Pressable onPress={onClose} hitSlop={15} style={({ pressed }) => [styles.modalCloseBtn, { backgroundColor: c.inputBg }, pressed && { opacity: 0.7 }]}>

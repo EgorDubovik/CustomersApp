@@ -12,6 +12,7 @@ import {
   KeyboardTypeOptions,
 } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, { Easing, interpolateColor, useAnimatedStyle, useSharedValue, withDelay, withSequence, withTiming } from 'react-native-reanimated';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
@@ -25,6 +26,7 @@ export default function CreateCustomerScreen() {
   const { token } = useAuth();
   const { showToast } = useToast();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
   const themeStyles = isDark ? darkStyles : lightStyles;
@@ -165,7 +167,7 @@ export default function CreateCustomerScreen() {
       />
       <AiParseModal visible={aiOpen} onClose={() => setAiOpen(false)} onParsed={applyAiFields} isDark={isDark} />
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom, 16) + 24 }]}
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
       >

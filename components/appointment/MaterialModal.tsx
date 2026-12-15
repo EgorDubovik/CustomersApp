@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 import { API_URL } from '@/constants/Config';
 import { palette, styles } from './styles';
@@ -25,6 +26,7 @@ export const formatMoney = (n: number) => `$${n.toLocaleString('en-US', { minimu
 
 /** A material on the job (part, item) — title, quantity × price, taxable. Same as the web's Materials. */
 export default function MaterialModal({ visible, onClose, jobId, material, token, isDark, onSuccess }: Props) {
+  const insets = useSafeAreaInsets();
   const c = isDark ? palette.dark : palette.light;
   const [title, setTitle] = useState('');
   const [quantity, setQuantity] = useState('');
@@ -98,7 +100,7 @@ export default function MaterialModal({ visible, onClose, jobId, material, token
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
         {/* Closing only via the buttons, as on the web — a stray tap shouldn't lose what was typed */}
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', width: '100%' }]}>
+          <View style={[styles.modalCard, { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', width: '100%', paddingBottom: Math.max(insets.bottom, 24) }]}>
             <View style={styles.modalHeader}>
               <Text style={[styles.modalTitle, { color: c.text }]}>{material ? 'Update Material' : 'Add Material'}</Text>
               <Pressable onPress={onClose} hitSlop={15} style={({ pressed }) => [styles.modalCloseBtn, { backgroundColor: c.inputBg }, pressed && { opacity: 0.7 }]}>

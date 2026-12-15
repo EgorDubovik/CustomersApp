@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, NativeModules } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
 import { TelnyxCallState, type Call } from '@telnyx/react-voice-commons-sdk';
 import { voipClient } from '../utils/voipCalls.android';
@@ -75,10 +75,31 @@ export function useOpenCallScreen(): void {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [call, state]);
 
+  // Reset lock-screen visibility once no call is ringing or active
+  useEffect(() => {
+    const live =
+      call &&
+      (state === TelnyxCallState.RINGING ||
+        state === TelnyxCallState.CONNECTING ||
+        state === TelnyxCallState.ACTIVE ||
+        state === TelnyxCallState.HELD);
+    if (!live) {
+      NativeModules.VoicePnBridge?.setCallLockScreenVisible?.(false)?.catch?.(() => undefined);
+    }
+  }, [call, state]);
+
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
       const current = voipClient.currentActiveCall;
-      if (next === 'active' && current && current.currentState === TelnyxCallState.ACTIVE) open();
+      if (
+        next === 'active' &&
+        current &&
+        (current.currentState === TelnyxCallState.ACTIVE ||
+          current.currentState === TelnyxCallState.RINGING ||
+          current.currentState === TelnyxCallState.CONNECTING)
+      ) {
+        open();
+      }
     });
     return () => sub.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps

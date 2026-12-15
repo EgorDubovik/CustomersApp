@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { FlatList, Pressable, Text, TextInput, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/context/AuthContext';
 import { callsPalette, callsStyles as styles } from '@/components/calls/styles';
 import { PersonAvatar } from './ChatAvatar';
@@ -19,6 +20,7 @@ interface Props {
 /** Active colleagues (everyone but me), with a search by name. */
 export default function EmployeePicker({ c, multiple, selected = [], onPick, exclude = [], header }: Props) {
   const { companyEmployees, user } = useAuth();
+  const insets = useSafeAreaInsets();
   const [search, setSearch] = useState('');
   const myId = Number(user?.id ?? 0);
 
@@ -36,7 +38,7 @@ export default function EmployeePicker({ c, multiple, selected = [], onPick, exc
       keyExtractor={(e) => String(e.id)}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
-      contentContainerStyle={{ paddingBottom: 32 }}
+      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 16 }}
       ListHeaderComponent={
         <View>
           {header}

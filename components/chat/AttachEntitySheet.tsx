@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 import { useChat } from '@/context/ChatContext';
 import { callsPalette, callsStyles as styles } from '@/components/calls/styles';
@@ -14,6 +15,7 @@ type Row = { kind: 'header'; title: string } | { kind: 'customer'; data: ChatCus
 
 /** Search a customer or appointment to attach as a card: by name, phone, address or #number. */
 export default function AttachEntitySheet({ visible, onClose, onPick, c }: { visible: boolean; onClose: () => void; onPick: (entity: ChatEntityRef) => void; c: (typeof callsPalette)['light'] }) {
+  const insets = useSafeAreaInsets();
   const { api } = useChat();
   const [q, setQ] = useState('');
   const [result, setResult] = useState<ChatEntitySearchResult | null>(null);
@@ -58,7 +60,7 @@ export default function AttachEntitySheet({ visible, onClose, onPick, c }: { vis
 
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: c.bg }}>
+      <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: Platform.OS === 'android' ? insets.top : 0 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, paddingBottom: 6 }}>
           <Text style={{ fontSize: 18, fontWeight: '800', color: c.text }}>Attach a card</Text>
           <Pressable onPress={onClose} hitSlop={10}>
@@ -76,7 +78,7 @@ export default function AttachEntitySheet({ visible, onClose, onPick, c }: { vis
           keyExtractor={(r, i) => (r.kind === 'header' ? `h-${r.title}` : `${r.kind}-${r.data.id}`) + i}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          contentContainerStyle={{ paddingBottom: 40 }}
+          contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 24 }}
           ListEmptyComponent={
             <Text style={{ textAlign: 'center', color: c.textMuted, paddingVertical: 32, paddingHorizontal: 24 }}>
               {q.trim().length < MIN_QUERY ? `Type at least ${MIN_QUERY} characters` : loading ? '' : 'Nothing found'}

@@ -18,8 +18,8 @@ import {
 import { isLocationTrackingSupported, requestLocationPermissions } from '@/utils/locationTracking';
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { SymbolView } from 'expo-symbols';
-import React, { useMemo, useState } from 'react';
-import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Switch } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Alert, AppState, Linking, NativeModules, Platform, Pressable, ScrollView, StyleSheet, Switch } from 'react-native';
 
 interface SegmentedControlProps<T> {
   options: { label: string; value: T }[];
@@ -154,6 +154,21 @@ export default function SettingsScreen() {
   const [savingLocation, setSavingLocation] = useState(false);
   const [activeTimePicker, setActiveTimePicker] = useState<'start' | 'end' | null>(null);
   const [draftTime, setDraftTime] = useState<Date | null>(null);
+  const [fullScreenCallsAllowed, setFullScreenCallsAllowed] = useState<boolean>(true);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const check = () => {
+      NativeModules.VoicePnBridge?.canUseFullScreenIntent?.()
+        .then((allowed: boolean) => setFullScreenCallsAllowed(allowed !== false))
+        .catch(() => setFullScreenCallsAllowed(true));
+    };
+    check();
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') check();
+    });
+    return () => sub.remove();
+  }, []);
 
   const locationConfig = useMemo(
     () => parseLocationSharingConfig(user?.settings?.locationSharing),
@@ -350,6 +365,45 @@ export default function SettingsScreen() {
           title="Email Notifications"
           rightElement={notificationSwitch('emailNotifications')}
         />
+        {Platform.OS === 'android' && (
+          <SettingRow
+            iconName={{
+              ios: 'phone.badge.waveform',
+              android: 'ring_volume',
+              web: 'ring_volume',
+            }}
+            title="Lock Screen Call Alerts"
+            subtitle={
+              fullScreenCallsAllowed
+                ? 'Incoming calls wake your screen while locked'
+                : 'Enable Full-screen notifications so calls wake your locked screen'
+            }
+            rightElement={
+              <Pressable
+                onPress={() => NativeModules.VoicePnBridge?.openFullScreenIntentSettings?.().catch(() => {})}
+                style={({ pressed }) => ({
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  borderRadius: 8,
+                  backgroundColor: fullScreenCallsAllowed
+                    ? isDark ? '#27272a' : '#f1f5f9'
+                    : Colors[colorScheme].tint,
+                  opacity: pressed ? 0.75 : 1,
+                })}
+              >
+                <Text
+                  style={{
+                    fontSize: 13,
+                    fontWeight: '600',
+                    color: fullScreenCallsAllowed ? (isDark ? '#a1a1aa' : '#475569') : '#ffffff',
+                  }}
+                >
+                  {fullScreenCallsAllowed ? 'Enabled' : 'Enable'}
+                </Text>
+              </Pressable>
+            }
+          />
+        )}
       </SettingSection>
 
       <SettingSection title="Appointments">

@@ -1,6 +1,7 @@
 import { SymbolView } from 'expo-symbols';
 import { Link, Tabs } from 'expo-router';
 import { Platform, Pressable } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Colors from '@/constants/Colors';
 import { useColorScheme } from '@/components/useColorScheme';
@@ -11,6 +12,8 @@ import { useChat } from '@/context/ChatContext';
 
 export default function TabLayout() {
   const colorScheme = useColorScheme();
+  const insets = useSafeAreaInsets();
+  const androidBottom = Math.max(insets.bottom, 10);
   const { isStaff, callsUnread, setCallsUnread, mentionsUnread, setMentionsUnread } = useAuth();
   const { badgeTotal: chatBadge } = useChat();
 
@@ -60,8 +63,9 @@ export default function TabLayout() {
               paddingBottom: 30,
             },
             android: {
-              height: 64,
-              paddingBottom: 10,
+              height: 56 + androidBottom,
+              paddingBottom: androidBottom,
+              paddingTop: 6,
             },
           }),
         },

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { SymbolView } from 'expo-symbols';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { API_URL } from '@/constants/Config';
 import { useToast } from '@/context/ToastContext';
 import { styles as appStyles } from '@/components/appointment/styles';
@@ -59,6 +60,7 @@ const parseTranscription = (raw: string | null): DialogueTurn[] => {
 
 export default function TranscriptionModal({ visible, onClose, callId, token, isDark }: Props) {
   const c = isDark ? callsPalette.dark : callsPalette.light;
+  const insets = useSafeAreaInsets();
   const { showToast } = useToast();
   const [loading, setLoading] = useState(false);
   const [transcription, setTranscription] = useState<string | null>(null);
@@ -100,7 +102,7 @@ export default function TranscriptionModal({ visible, onClose, callId, token, is
         {/* Tap outside the card closes it. A layer behind the card, not a Pressable around it —
             wrapping the card in a Pressable took the touches the text needs to scroll. */}
         <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
-        <View style={[appStyles.modalCard, { backgroundColor: c.modalBg, maxHeight: '85%', width: '100%' }]}>
+        <View style={[appStyles.modalCard, { backgroundColor: c.modalBg, maxHeight: '85%', width: '100%', paddingBottom: Math.max(insets.bottom, 24) }]}>
           <View style={appStyles.modalHeader}>
             <Text style={[appStyles.modalTitle, { color: c.text }]}>Call Transcription</Text>
             <Pressable onPress={onClose} hitSlop={15} style={({ pressed }) => [appStyles.modalCloseBtn, { backgroundColor: c.inputBg }, pressed && { opacity: 0.7 }]}>

@@ -7,6 +7,7 @@ import {
   ScrollView,
   PanResponder,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 import { useRouter } from 'expo-router';
 import { IAppointmentDetails } from './types';
@@ -29,6 +30,7 @@ export default function JobHistoryModal({
 }: JobHistoryModalProps) {
   const router = useRouter();
   const c = isDark ? palette.dark : palette.light;
+  const insets = useSafeAreaInsets();
 
   // Swipe gesture to close
   const panJobHistory = useRef(
@@ -86,7 +88,7 @@ export default function JobHistoryModal({
       onRequestClose={onClose}
     >
       <Pressable style={styles.modalOverlay} onPress={onClose}>
-        <Pressable onPress={(e) => e.stopPropagation()} style={[styles.modalCard, { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', maxHeight: '80%', width: '100%' }]}>
+        <Pressable onPress={(e) => e.stopPropagation()} style={[styles.modalCard, { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', maxHeight: '80%', width: '100%', paddingBottom: Math.max(insets.bottom, 24) }]}>
           {/* Drag Handle */}
           <View {...panJobHistory.panHandlers} style={styles.modalDragArea}>
             <View style={styles.dragHandle} />

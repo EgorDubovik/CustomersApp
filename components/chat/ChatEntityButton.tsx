@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 import { useAuth } from '@/context/AuthContext';
 import { useChat } from '@/context/ChatContext';
@@ -45,6 +46,7 @@ interface Props {
  */
 export default function ChatEntityButton({ entity, suggestedUserIds = [], tint, background }: Props) {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const isDark = useColorScheme() === 'dark';
   const c = isDark ? callsPalette.dark : callsPalette.light;
   const { api, state, myUserId, send, upsertConversation } = useChat();
@@ -211,7 +213,7 @@ export default function ChatEntityButton({ entity, suggestedUserIds = [], tint, 
       </Pressable>
 
       <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
-        <View ref={keyboard.ref} style={{ flex: 1, backgroundColor: c.bg, paddingBottom: keyboard.overlap }}>
+        <View ref={keyboard.ref} style={{ flex: 1, backgroundColor: c.bg, paddingTop: Platform.OS === 'android' ? insets.top : 0, paddingBottom: keyboard.overlap }}>
           {/* Header */}
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, paddingBottom: 8 }}>
             <View style={{ width: 48 }} />
@@ -310,7 +312,7 @@ export default function ChatEntityButton({ entity, suggestedUserIds = [], tint, 
               </Pressable>
             </View>
           )}
-          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 12, paddingBottom: keyboard.keyboardOpen ? 12 : 28, borderTopWidth: 1, borderTopColor: c.cardBorder, backgroundColor: c.card }}>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, padding: 12, paddingBottom: keyboard.keyboardOpen ? 12 : Math.max(insets.bottom, 28), borderTopWidth: 1, borderTopColor: c.cardBorder, backgroundColor: c.card }}>
             {taskAssignee && (
               <Pressable
                 onPress={insertTaskPrefix}

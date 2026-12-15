@@ -7,7 +7,7 @@ import {
   VoicePnBridge,
 } from '@telnyx/react-voice-commons-sdk';
 import * as Notifications from 'expo-notifications';
-import { AppState, PermissionsAndroid } from 'react-native';
+import { Alert, AppState, NativeModules, PermissionsAndroid } from 'react-native';
 import { API_URL } from '../constants/Config';
 
 /**
@@ -18,6 +18,41 @@ export const voipClient = createTelnyxVoipClient({ enableAppStateManagement: tru
 
 const TELNYX_STORED_KEYS = ['@telnyx_username', '@telnyx_password', '@credential_token', '@push_token'];
 const TELNYX_STORED_USERNAME = '@telnyx_username';
+const FSI_PROMPTED_KEY = '@apexflow_fsi_prompted';
+
+export async function canUseFullScreenCallAlerts(): Promise<boolean> {
+  try {
+    const res = await NativeModules.VoicePnBridge?.canUseFullScreenIntent?.();
+    return res !== false;
+  } catch {
+    return true;
+  }
+}
+
+export async function openFullScreenCallAlertsSettings(): Promise<void> {
+  try {
+    await NativeModules.VoicePnBridge?.openFullScreenIntentSettings?.();
+  } catch (e) {
+    console.warn('[voip-android] Could not open full-screen intent settings', e);
+  }
+}
+
+async function maybePromptFullScreenCallAlerts(): Promise<void> {
+  try {
+    if (await canUseFullScreenCallAlerts()) return;
+    const prompted = await AsyncStorage.getItem(FSI_PROMPTED_KEY);
+    if (prompted) return;
+    await AsyncStorage.setItem(FSI_PROMPTED_KEY, '1');
+    Alert.alert(
+      'Show Calls on Lock Screen',
+      'To wake your screen and show incoming calls while locked, enable "Full-screen notifications" for ApexFlow.',
+      [
+        { text: 'Not Now', style: 'cancel' },
+        { text: 'Open Settings', onPress: () => void openFullScreenCallAlertsSettings() },
+      ],
+    );
+  } catch {}
+}
 
 function log(message: string): void {
   if (__DEV__) console.log(`[voip-android] ${message}`);
@@ -112,6 +147,8 @@ export async function startVoipCalls(authToken: string): Promise<void> {
       }),
     );
   }
+
+  void maybePromptFullScreenCallAlerts();
 }
 
 async function disconnectFromTelnyx(): Promise<void> {

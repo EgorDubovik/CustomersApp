@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 import { API_URL } from '@/constants/Config';
 import { useAuth } from '@/context/AuthContext';
@@ -27,6 +28,7 @@ const QUICK_ADD: { label: string; apply: (d: Date) => Date }[] = [
 ];
 
 export default function StickyNoteModal({ visible, onClose, jobId, token, isDark, formatDate, onSaved }: Props) {
+  const insets = useSafeAreaInsets();
   const c = isDark ? palette.dark : palette.light;
   const { showToast } = useToast();
   const { user, companyEmployees } = useAuth();
@@ -97,7 +99,7 @@ export default function StickyNoteModal({ visible, onClose, jobId, token, isDark
       <Pressable style={styles.modalOverlay} onPress={onClose}>
         <Pressable
           onPress={(e) => e.stopPropagation()}
-          style={[styles.modalCard, { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', maxHeight: '90%', width: '100%' }]}
+          style={[styles.modalCard, { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', maxHeight: '90%', width: '100%', paddingBottom: Math.max(insets.bottom, 24) }]}
         >
           <View style={styles.modalHeader}>
             <Text style={[styles.modalTitle, { color: c.text }]}>New Sticky Note</Text>

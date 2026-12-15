@@ -97,10 +97,18 @@ index 64d323f..c00efcd 100644
          Log.d(TAG, "CallForegroundService destroyed")
      }
 diff --git a/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxMainActivity.kt b/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxMainActivity.kt
-index c96c06f..a52d202 100644
+index c96c06f..c032359 100644
 --- a/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxMainActivity.kt
 +++ b/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxMainActivity.kt
-@@ -27,10 +27,10 @@ abstract class TelnyxMainActivity : ReactActivity() {
+@@ -4,6 +4,7 @@ import android.content.Intent
+ import android.os.Build
+ import android.os.Bundle
+ import android.util.Log
++import android.view.WindowManager
+ import androidx.annotation.RequiresApi
+ import com.facebook.react.ReactActivity
+ import com.facebook.react.ReactApplication
+@@ -27,10 +28,10 @@ abstract class TelnyxMainActivity : ReactActivity() {
          handleIntent(intent)
      }
  
@@ -113,11 +121,75 @@ index c96c06f..a52d202 100644
      }
  
      override fun onResume() {
+@@ -60,6 +61,12 @@ abstract class TelnyxMainActivity : ReactActivity() {
+             if (callId != null && action != null) {
+                 Log.d(TAG, "Found push notification data - callId: $callId, action: $action, fromNotificationAction: $fromNotificationAction")
+ 
++                if (action == "incoming_call" || action == "answer") {
++                    setCallLockScreenFlags(true)
++                } else if (action == "reject" || action == "hangup") {
++                    setCallLockScreenFlags(false)
++                }
++                
+                 // If this was opened from a notification action, handle it appropriately
+                 if (fromNotificationAction) {
+                     Log.d(TAG, "App opened from notification action - action: $action")
+@@ -207,6 +214,29 @@ abstract class TelnyxMainActivity : ReactActivity() {
+         }
+     }
+ 
++    /**
++     * Dynamically allow the activity to wake the screen and render over the lock screen
++     * while an incoming or active call is in progress, then restore normal lock screen behavior.
++     */
++    fun setCallLockScreenFlags(enabled: Boolean) {
++        runOnUiThread {
++            try {
++                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
++                    setShowWhenLocked(enabled)
++                    setTurnScreenOn(enabled)
++                } else {
++                    @Suppress("DEPRECATION")
++                    val flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
++                        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
++                    if (enabled) window.addFlags(flags) else window.clearFlags(flags)
++                }
++                Log.d(TAG, "Call lock-screen flags set to: $enabled")
++            } catch (e: Exception) {
++                Log.w(TAG, "Failed to update lock-screen flags", e)
++            }
++        }
++    }
++
+     /**
+      * Override this method in your MainActivity to handle additional intent processing
+      */
 diff --git a/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxNotificationHelper.kt b/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxNotificationHelper.kt
-index 4cd1910..6183752 100644
+index 4cd1910..c898192 100644
 --- a/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxNotificationHelper.kt
 +++ b/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxNotificationHelper.kt
-@@ -40,6 +40,23 @@ class TelnyxNotificationHelper(private val context: Context) {
+@@ -18,9 +18,11 @@ import android.media.Ringtone
+ import android.media.RingtoneManager
+ import android.net.Uri
+ import android.os.Build
++import android.os.PowerManager
+ import android.util.Log
+ import androidx.core.app.NotificationCompat
+ import androidx.core.app.NotificationManagerCompat
++import androidx.core.app.Person
+ import androidx.core.content.ContextCompat
+ 
+ /**
+@@ -28,7 +30,7 @@ import androidx.core.content.ContextCompat
+  */
+ class TelnyxNotificationHelper(private val context: Context) {
+     companion object {
+-        private const val INCOMING_CALL_CHANNEL_PREFIX = "telnyx_voice_incoming_calls_v3"
++        private const val INCOMING_CALL_CHANNEL_PREFIX = "telnyx_voice_incoming_calls_v4"
+         const val ONGOING_CALL_CHANNEL_ID = "telnyx_voice_ongoing_calls"
+         const val MISSED_CALL_CHANNEL_ID = "telnyx_voice_missed_calls"
+         const val INCOMING_CALL_CHANNEL_NAME = "Incoming Telnyx Voice Calls"
+@@ -40,6 +42,23 @@ class TelnyxNotificationHelper(private val context: Context) {
          private val ringtoneLock = Any()
          private var incomingCallRingtone: Ringtone? = null
          private var incomingCallMediaPlayer: MediaPlayer? = null
@@ -141,7 +213,15 @@ index 4cd1910..6183752 100644
  
          /**
           * Notifications can produce only a short alert (and some OEMs suppress it when
-@@ -357,10 +374,14 @@ class TelnyxNotificationHelper(private val context: Context) {
+@@ -319,6 +338,7 @@ class TelnyxNotificationHelper(private val context: Context) {
+                 NotificationManager.IMPORTANCE_HIGH
+             ).apply {
+                 description = "Notifications for incoming Telnyx voice calls"
++                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                 enableLights(true)
+                 lightColor = Color.GREEN
+                 enableVibration(true)
+@@ -357,10 +377,14 @@ class TelnyxNotificationHelper(private val context: Context) {
          callerNumber: String?,
          callId: String,
          metadata: String,
@@ -159,17 +239,80 @@ index 4cd1910..6183752 100644
  
          // Use provided MainActivity class or try to find it dynamically
          val activityClass = mainActivityClass ?: try {
-@@ -392,7 +413,8 @@ class TelnyxNotificationHelper(private val context: Context) {
+@@ -390,24 +414,10 @@ class TelnyxNotificationHelper(private val context: Context) {
+             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+         )
  
-         val builder = NotificationCompat.Builder(context, getIncomingCallChannelId(context))
-             .setContentTitle("Incoming Call")
+-        val builder = NotificationCompat.Builder(context, getIncomingCallChannelId(context))
+-            .setContentTitle("Incoming Call")
 -            .setContentText("$displayName")
-+            .setContentText(contentText)
+-            .setSmallIcon(android.R.drawable.ic_menu_call)
+-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+-            .setCategory(NotificationCompat.CATEGORY_CALL)
+-            .setAutoCancel(true)
+-            .setOngoing(true)
+-            .setFullScreenIntent(appPendingIntent, true)
+-            .setContentIntent(appPendingIntent)
+-            .setColor(Color.GREEN)
+-
+-        // Android 21-25 has no notification channels, so configure the
+-        // ringtone directly on the incoming-call notification.
+-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+-            @Suppress("DEPRECATION")
+-            builder.setSound(getConfiguredIncomingCallRingtoneUri(context), AudioManager.STREAM_RING)
+-        }
++        val callerPerson = Person.Builder()
++            .setName(displayName)
++            .setImportant(true)
++            .build()
+ 
+         // Add action buttons - use direct activity PendingIntents to avoid trampoline restrictions
+         // Answer action - direct activity launch to avoid BAL restrictions
+@@ -431,15 +441,40 @@ class TelnyxNotificationHelper(private val context: Context) {
+             putExtra("call_id", callId)
+             putExtra("action", "reject")
+             putExtra("from_notification_action", true)
+-            putExtra("meta_data",metadata)
++            putExtra("meta_data", metadata)
+         }
+         val rejectPendingIntent = PendingIntent.getActivity(
+             context, 2, rejectActivityIntent,
+             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+         )
+ 
+-        builder.addAction(android.R.drawable.ic_menu_call, "Answer", answerPendingIntent)
+-        builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Reject", rejectPendingIntent)
++        val builder = NotificationCompat.Builder(context, getIncomingCallChannelId(context))
++            .setContentTitle(displayName)
++            .setContentText(displayNumber.ifEmpty { "Incoming Call" })
 +            .setOnlyAlertOnce(onlyAlertOnce)
-             .setSmallIcon(android.R.drawable.ic_menu_call)
-             .setPriority(NotificationCompat.PRIORITY_HIGH)
-             .setCategory(NotificationCompat.CATEGORY_CALL)
-@@ -454,7 +476,11 @@ class TelnyxNotificationHelper(private val context: Context) {
++            .setSmallIcon(android.R.drawable.ic_menu_call)
++            .setPriority(NotificationCompat.PRIORITY_MAX)
++            .setCategory(NotificationCompat.CATEGORY_CALL)
++            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
++            .setAutoCancel(true)
++            .setOngoing(true)
++            .setFullScreenIntent(appPendingIntent, true)
++            .setContentIntent(appPendingIntent)
++            .setColor(Color.GREEN)
++            .setStyle(
++                NotificationCompat.CallStyle.forIncomingCall(
++                    callerPerson,
++                    rejectPendingIntent,
++                    answerPendingIntent
++                )
++            )
++
++        // Android 21-25 has no notification channels, so configure the
++        // ringtone directly on the incoming-call notification.
++        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
++            @Suppress("DEPRECATION")
++            builder.setSound(getConfiguredIncomingCallRingtoneUri(context), AudioManager.STREAM_RING)
++        }
+ 
+         return builder.build()
+     }
+@@ -454,13 +489,18 @@ class TelnyxNotificationHelper(private val context: Context) {
          // First, hide any existing notification to avoid conflicts
          hideIncomingCallNotification()
  
@@ -182,10 +325,35 @@ index 4cd1910..6183752 100644
          val blockReason = notifyIfPermitted(
              NOTIFICATION_ID,
              notification,
-@@ -468,6 +494,45 @@ class TelnyxNotificationHelper(private val context: Context) {
+             getIncomingCallChannelId(context),
+         )
+         if (blockReason == null) {
++            wakeScreenForIncomingCall()
+             startIncomingCallRingtone(context)
+             Log.d(TAG, "Showed incoming call notification for: $callerName ($callerNumber)")
+         } else {
+@@ -468,6 +508,63 @@ class TelnyxNotificationHelper(private val context: Context) {
          }
      }
  
++    private fun wakeScreenForIncomingCall() {
++        try {
++            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
++            if (!pm.isInteractive) {
++                @Suppress("DEPRECATION")
++                val wl = pm.newWakeLock(
++                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK or
++                        PowerManager.ACQUIRE_CAUSES_WAKEUP or
++                        PowerManager.ON_AFTER_RELEASE,
++                    "${context.packageName}:IncomingCallWake"
++                )
++                wl.acquire(10_000L)
++            }
++        } catch (e: Exception) {
++            Log.w(TAG, "Could not acquire wake lock for incoming call", e)
++        }
++    }
++
 +    /**
 +     * Update the active incoming call notification in-place (e.g. after resolving employee or CRM name)
 +     * without restarting the ringtone or resurrecting an already-dismissed notification.
@@ -228,7 +396,7 @@ index 4cd1910..6183752 100644
      fun showMissedCallNotification(
          callerName: String?,
          callerNumber: String?,
-@@ -476,8 +541,10 @@ class TelnyxNotificationHelper(private val context: Context) {
+@@ -476,8 +573,10 @@ class TelnyxNotificationHelper(private val context: Context) {
          // Hide any existing incoming call notification first
          hideIncomingCallNotification()
          
@@ -241,7 +409,7 @@ index 4cd1910..6183752 100644
          
          val notification = NotificationCompat.Builder(context, MISSED_CALL_CHANNEL_ID)
              .setContentTitle("Missed Call")
-@@ -531,8 +598,10 @@ class TelnyxNotificationHelper(private val context: Context) {
+@@ -531,8 +630,10 @@ class TelnyxNotificationHelper(private val context: Context) {
          callId: String,
          mainActivityClass: Class<*>? = null
      ): Notification {
@@ -255,10 +423,31 @@ index 4cd1910..6183752 100644
          // Use provided MainActivity class or try to find it dynamically
          val activityClass = mainActivityClass ?: try {
 diff --git a/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/VoicePnBridgeModule.kt b/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/VoicePnBridgeModule.kt
-index 888e7d0..ae08dff 100644
+index 888e7d0..91584bf 100644
 --- a/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/VoicePnBridgeModule.kt
 +++ b/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/VoicePnBridgeModule.kt
-@@ -268,6 +268,61 @@ class VoicePnBridgeModule(reactContext: ReactApplicationContext) : ReactContextB
+@@ -1,9 +1,12 @@
+ package com.telnyx.react_voice_commons
+ 
++import android.app.NotificationManager
+ import android.content.Intent
+ import android.content.Context
+ import android.media.AudioManager
++import android.net.Uri
+ import android.os.Build
++import android.provider.Settings
+ import android.util.Log
+ import com.facebook.react.bridge.ReactApplicationContext
+ import com.facebook.react.bridge.ReactContextBaseJavaModule
+@@ -113,6 +116,7 @@ class VoicePnBridgeModule(reactContext: ReactApplicationContext) : ReactContextB
+             
+             // Hide any ongoing call notification and stop the foreground service
+             TelnyxNotificationHelper.hideOngoingCallNotificationFromContext(reactApplicationContext)
++            (reactApplicationContext.currentActivity as? TelnyxMainActivity)?.setCallLockScreenFlags(false)
+             
+             // Stop the foreground service that's keeping the notification alive
+             try {
+@@ -268,6 +272,61 @@ class VoicePnBridgeModule(reactContext: ReactApplicationContext) : ReactContextB
          }
      }
  
@@ -319,6 +508,71 @@ index 888e7d0..ae08dff 100644
 +
      @ReactMethod
      fun setSpeakerEnabled(enabled: Boolean, promise: Promise) {
+         try {
+@@ -285,6 +344,64 @@ class VoicePnBridgeModule(reactContext: ReactApplicationContext) : ReactContextB
+         }
+     }
+ 
++    @ReactMethod
++    fun canUseFullScreenIntent(promise: Promise) {
++        try {
++            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
++                val nm = reactApplicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
++                promise.resolve(nm.canUseFullScreenIntent())
++            } else {
++                promise.resolve(true)
++            }
++        } catch (e: Exception) {
++            Log.e(TAG, "Error checking canUseFullScreenIntent", e)
++            promise.resolve(true)
++        }
++    }
++
++    @ReactMethod
++    fun openFullScreenIntentSettings(promise: Promise) {
++        try {
++            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
++                Intent(
++                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
++                    Uri.parse("package:${reactApplicationContext.packageName}")
++                )
++            } else {
++                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
++                    putExtra(Settings.EXTRA_APP_PACKAGE, reactApplicationContext.packageName)
++                }
++            }.apply {
++                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++            }
++            reactApplicationContext.startActivity(intent)
++            promise.resolve(true)
++        } catch (e: Exception) {
++            Log.e(TAG, "Error opening full-screen intent settings", e)
++            try {
++                val fallback = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
++                    putExtra(Settings.EXTRA_APP_PACKAGE, reactApplicationContext.packageName)
++                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
++                }
++                reactApplicationContext.startActivity(fallback)
++                promise.resolve(true)
++            } catch (e2: Exception) {
++                promise.reject("OPEN_FSI_SETTINGS_ERROR", e2.message, e2)
++            }
++        }
++    }
++
++    @ReactMethod
++    fun setCallLockScreenVisible(visible: Boolean, promise: Promise) {
++        try {
++            (reactApplicationContext.currentActivity as? TelnyxMainActivity)?.setCallLockScreenFlags(visible)
++            promise.resolve(true)
++        } catch (e: Exception) {
++            Log.e(TAG, "Error setting call lock screen visibility", e)
++            promise.resolve(false)
++        }
++    }
++
+     @ReactMethod
+     fun isSpeakerEnabled(promise: Promise) {
          try {
 diff --git a/node_modules/@telnyx/react-voice-commons-sdk/ios/CallKitBridge.swift b/node_modules/@telnyx/react-voice-commons-sdk/ios/CallKitBridge.swift
 index 812dfe0..7a63b1d 100644

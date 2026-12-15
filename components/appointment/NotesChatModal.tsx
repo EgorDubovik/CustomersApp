@@ -11,6 +11,7 @@ import {
   KeyboardAvoidingView,
   Alert,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 import { API_URL } from '@/constants/Config';
 import { useToast } from '@/context/ToastContext';
@@ -43,6 +44,7 @@ export default function NotesChatModal({
   autoFocusInput,
 }: NotesChatModalProps) {
   const c = isDark ? palette.dark : palette.light;
+  const insets = useSafeAreaInsets();
   const { showToast } = useToast();
   const scrollViewRef = useRef<ScrollView>(null);
 
@@ -223,7 +225,7 @@ export default function NotesChatModal({
               {
                 borderTopColor: c.divider,
                 backgroundColor: c.card,
-                paddingBottom: Platform.OS === 'ios' ? 24 : 12,
+                paddingBottom: Math.max(insets.bottom, 16),
               }
             ]}
           >

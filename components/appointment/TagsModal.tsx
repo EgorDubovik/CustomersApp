@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 import { API_URL } from '@/constants/Config';
 import { useAuth } from '@/context/AuthContext';
@@ -26,6 +27,7 @@ interface Props {
  * says where a newly picked tag goes. Everything is saved at once via POST /jobs/tags/:appointmentId.
  */
 export default function TagsModal({ visible, onClose, appointmentId, jobTags: initialJob, appointmentTags: initialAppt, token, isDark, onSuccess }: Props) {
+  const insets = useSafeAreaInsets();
   const c = isDark ? palette.dark : palette.light;
   const { companyTags } = useAuth();
   const { showToast } = useToast();
@@ -98,7 +100,7 @@ export default function TagsModal({ visible, onClose, appointmentId, jobTags: in
   return (
     <Modal animationType="slide" transparent visible={visible} onRequestClose={onClose}>
       <Pressable style={styles.modalOverlay} onPress={onClose}>
-        <Pressable onPress={(e) => e.stopPropagation()} style={[styles.modalCard, { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', width: '100%', maxHeight: '85%' }]}>
+        <Pressable onPress={(e) => e.stopPropagation()} style={[styles.modalCard, { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', width: '100%', maxHeight: '85%', paddingBottom: Math.max(insets.bottom, 24) }]}>
           <View style={styles.modalHeader}>
             <Text style={[styles.modalTitle, { color: c.text }]}>Assign Tags</Text>
             <Pressable onPress={onClose} hitSlop={15} style={({ pressed }) => [styles.modalCloseBtn, { backgroundColor: c.inputBg }, pressed && { opacity: 0.7 }]}>

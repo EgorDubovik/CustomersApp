@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Switch, Text, TextInput, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useChat } from '@/context/ChatContext';
 import { useToast } from '@/context/ToastContext';
 import { useColorScheme } from '@/components/useColorScheme';
@@ -17,6 +18,7 @@ export default function GroupInfoScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const conversationId = Number(id);
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const isDark = useColorScheme() === 'dark';
   const c = isDark ? callsPalette.dark : callsPalette.light;
   const { state, myUserId, api, upsertConversation, removeConversation, loadConversation } = useChat();
@@ -108,7 +110,7 @@ export default function GroupInfoScreen() {
       <Stack.Screen options={{ headerShown: false }} />
       <ChatHeader c={c} title={conversation.title || 'Group'} subtitle={`${conversation.members.length} members`} right={busy ? <ActivityIndicator color={c.primary} /> : undefined} />
 
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: Math.max(insets.bottom, 24) + 24 }} keyboardShouldPersistTaps="handled">
         <View style={section}>
           <Text style={caption}>GROUP NAME</Text>
           <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -164,7 +166,7 @@ export default function GroupInfoScreen() {
       </ScrollView>
 
       <Modal visible={adding} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setAdding(false)}>
-        <View style={{ flex: 1, backgroundColor: c.bg }}>
+        <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: Platform.OS === 'android' ? insets.top : 0 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16 }}>
             <Pressable onPress={() => setAdding(false)} hitSlop={10}>
               <Text style={{ fontSize: 16, color: c.primary }}>Cancel</Text>

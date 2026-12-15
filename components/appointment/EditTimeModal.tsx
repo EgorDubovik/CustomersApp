@@ -10,6 +10,7 @@ import {
   Alert,
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 import { API_URL } from '@/constants/Config';
 import { useToast } from '@/context/ToastContext';
@@ -36,6 +37,7 @@ export default function EditTimeModal({
   onSuccess,
 }: EditTimeModalProps) {
   const c = isDark ? palette.dark : palette.light;
+  const insets = useSafeAreaInsets();
   const { showToast } = useToast();
 
   // Local States
@@ -125,7 +127,7 @@ export default function EditTimeModal({
           onPress={(e) => e.stopPropagation()}
           style={[
             styles.modalCard,
-            { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', maxHeight: '90%', width: '100%' },
+            { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', maxHeight: '90%', width: '100%', paddingBottom: Math.max(insets.bottom, 24) },
           ]}
         >
           {/* Header */}

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 import { CompanyPhone } from '@/context/AuthContext';
 import { styles as appStyles } from '@/components/appointment/styles';
@@ -24,11 +25,12 @@ export const phoneKey = (phone: string | null | undefined) => (phone || '').repl
 export default function CallsSettingsModal({ visible, onClose, companyPhones, hiddenPhones, onToggle, onShowAll, isDark }: Props) {
   const c = isDark ? callsPalette.dark : callsPalette.light;
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   return (
     <Modal animationType="slide" transparent visible={visible} onRequestClose={onClose}>
       <Pressable style={appStyles.modalOverlay} onPress={onClose}>
-        <Pressable onPress={(e) => e.stopPropagation()} style={[appStyles.modalCard, { backgroundColor: c.modalBg, maxHeight: '80%', width: '100%' }]}>
+        <Pressable onPress={(e) => e.stopPropagation()} style={[appStyles.modalCard, { backgroundColor: c.modalBg, maxHeight: '80%', width: '100%', paddingBottom: Math.max(insets.bottom, 24) }]}>
           <View style={appStyles.modalHeader}>
             <View>
               <Text style={[appStyles.modalTitle, { color: c.text }]}>Company numbers</Text>

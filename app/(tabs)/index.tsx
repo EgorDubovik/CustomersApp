@@ -573,7 +573,7 @@ export default function TabOneScreen() {
         onRequestClose={() => setSettingsModalVisible(false)}
       >
         <Pressable style={modalStyles.overlay} onPress={() => setSettingsModalVisible(false)}>
-          <Pressable onPress={(e) => e.stopPropagation()} style={[modalStyles.card, { backgroundColor: isDark ? '#1e293b' : '#ffffff' }]}>
+          <Pressable onPress={(e) => e.stopPropagation()} style={[modalStyles.card, { backgroundColor: isDark ? '#1e293b' : '#ffffff', paddingBottom: Math.max(insets.bottom, 24) }]}>
             {/* Drag Handle */}
             <View style={modalStyles.dragArea}>
               <View style={modalStyles.dragHandle} />

@@ -12,6 +12,7 @@ import {
   PanResponder,
   Alert,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
@@ -58,6 +59,7 @@ export default function ServiceModal({
   onLocalDelete,
 }: ServiceModalProps) {
   const c = isDark ? palette.dark : palette.light;
+  const insets = useSafeAreaInsets();
 
   // Local Form States
   const [serviceTitle, setServiceTitle] = useState('');
@@ -364,7 +366,7 @@ export default function ServiceModal({
         <Pressable style={styles.modalOverlay} onPress={onClose}>
           <Pressable
             onPress={(e) => e.stopPropagation()}
-            style={[styles.modalCard, { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', maxHeight: '85%', width: '100%' }]}
+            style={[styles.modalCard, { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', maxHeight: '85%', width: '100%', paddingBottom: Math.max(insets.bottom, 24) }]}
           >
             {/* Drag Handle */}
             <View {...panService.panHandlers} style={styles.modalDragArea}>

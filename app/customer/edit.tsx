@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { Stack, useRouter, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/context/AuthContext';
 import { API_URL } from '@/constants/Config';
 import { useColorScheme } from '@/components/useColorScheme';
@@ -32,6 +33,7 @@ interface IAddress {
 export default function EditCustomerScreen() {
   const { token } = useAuth();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { id, name: routeName, phone: routePhone, email: routeEmail } = useLocalSearchParams<{
     id: string;
     name?: string;
@@ -306,7 +308,7 @@ export default function EditCustomerScreen() {
         }}
       />
       <ScrollView
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom, 16) + 24 }]}
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
       >
@@ -445,7 +447,7 @@ export default function EditCustomerScreen() {
           <Pressable style={styles.modalOverlay} onPress={() => setAddressModalVisible(false)}>
             <Pressable
               onPress={(e) => e.stopPropagation()}
-              style={[styles.modalCard, { backgroundColor: isDark ? '#1c1c1e' : '#ffffff', maxHeight: '90%', width: '100%' }]}
+              style={[styles.modalCard, { backgroundColor: isDark ? '#1c1c1e' : '#ffffff', maxHeight: '90%', width: '100%', paddingBottom: Math.max(insets.bottom, 20) }]}
             >
               {/* Header */}
               <View style={styles.modalHeader}>

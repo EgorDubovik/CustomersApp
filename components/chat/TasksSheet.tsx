@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Modal, Pressable, RefreshControl, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, Platform, Pressable, RefreshControl, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useAuth } from '@/context/AuthContext';
@@ -28,6 +29,7 @@ function taskSummary(task: ChatTaskItem): string {
 /** Modal sheet listing active tasks (open + in_progress) assigned to the current user in chronological order. */
 export default function TasksSheet({ visible, onClose, c, isDark }: Props) {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { companyEmployees } = useAuth();
   const { state, loadMyTasks } = useChat();
   const [refreshing, setRefreshing] = useState(false);
@@ -57,7 +59,8 @@ export default function TasksSheet({ visible, onClose, c, isDark }: Props) {
             alignItems: 'center',
             justifyContent: 'space-between',
             paddingHorizontal: 16,
-            paddingVertical: 14,
+            paddingTop: Platform.OS === 'android' ? insets.top + 14 : 14,
+            paddingBottom: 14,
             backgroundColor: c.card,
             borderBottomWidth: 1,
             borderBottomColor: c.divider,
@@ -84,7 +87,7 @@ export default function TasksSheet({ visible, onClose, c, isDark }: Props) {
             data={state.myTasks}
             keyExtractor={(item) => String(item.id)}
             refreshControl={<RefreshControl key={refreshKey} refreshing={refreshing} onRefresh={refresh} tintColor={c.primary} />}
-            contentContainerStyle={{ padding: 14, gap: 10, flexGrow: 1 }}
+            contentContainerStyle={{ padding: 14, paddingBottom: Math.max(insets.bottom, 14) + 14, gap: 10, flexGrow: 1 }}
             ListEmptyComponent={
               <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 60 }}>
                 <Text style={{ color: c.textMuted, fontSize: 14 }}>
