@@ -9,7 +9,7 @@ import { CompanyPhone, useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { useColorScheme } from '@/components/useColorScheme';
 import { callsPalette } from '@/components/calls/styles';
-import { formatClock } from '@/components/calls/helpers';
+import { formatClock, getEmployeeByPhone } from '@/components/calls/helpers';
 import { customerNumberOf, findCustomerName, formatPhoneForDisplay } from '@/utils/callerLabel.ios';
 import { useActiveCall, useCallSeconds } from '@/hooks/useActiveCall.ios';
 
@@ -51,7 +51,7 @@ function statusText(state: TelnyxCallState | null, seconds: number): string {
 export default function ActiveCallView({ fromPhoneId }: { fromPhoneId?: number }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { token, companyPhones } = useAuth();
+  const { token, companyPhones, companyEmployees } = useAuth();
   const { showToast } = useToast();
   const isDark = useColorScheme() === 'dark';
   const c = isDark ? callsPalette.dark : callsPalette.light;
@@ -91,16 +91,21 @@ export default function ActiveCallView({ fromPhoneId }: { fromPhoneId?: number }
   }, []);
 
   const number = call ? (call.isIncoming ? customerNumberOf(call) : call.destination) : null;
+  const employee = number ? getEmployeeByPhone(number, companyEmployees) : null;
 
-  // Имя клиента — тем же поиском, что веб и экран входящего
+  // Сначала проверяем сотрудников компании (уже в памяти), иначе ищем клиента в CRM
   useEffect(() => {
+    if (employee) {
+      setName(null);
+      return;
+    }
     if (!number || !token) return;
     let cancelled = false;
     findCustomerName(number, token).then((n) => !cancelled && setName(n));
     return () => {
       cancelled = true;
     };
-  }, [number, token]);
+  }, [employee, number, token]);
 
   // Линия звонка: для исходящего — номер, выбранный в диалере, для входящего — тот, на который звонили
   const headerLine = call?.isIncoming ? last10(companyNumberOf(call)) : '';
@@ -275,10 +280,24 @@ export default function ActiveCallView({ fromPhoneId }: { fromPhoneId?: number }
 
       {/* ─── Who ─── */}
       <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 24 }}>
-        <Text style={{ fontSize: 30, fontWeight: '600', color: c.text, textAlign: 'center' }} numberOfLines={2}>
-          {name || (number ? formatPhoneForDisplay(number) : '')}
-        </Text>
-        {name && number ? <Text style={{ fontSize: 16, color: c.textMuted }}>{formatPhoneForDisplay(number)}</Text> : null}
+        {employee ? (
+          <>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: employee.color || c.primary }} />
+              <Text style={{ fontSize: 30, fontWeight: '600', color: employee.color || c.text, textAlign: 'center' }} numberOfLines={2}>
+                {employee.name}
+              </Text>
+            </View>
+            {number ? <Text style={{ fontSize: 16, color: c.textMuted }}>{formatPhoneForDisplay(number)}</Text> : null}
+          </>
+        ) : (
+          <>
+            <Text style={{ fontSize: 30, fontWeight: '600', color: c.text, textAlign: 'center' }} numberOfLines={2}>
+              {name || (number ? formatPhoneForDisplay(number) : '')}
+            </Text>
+            {name && number ? <Text style={{ fontSize: 16, color: c.textMuted }}>{formatPhoneForDisplay(number)}</Text> : null}
+          </>
+        )}
         <Text style={{ fontSize: 18, color: c.textSecondary, marginTop: 6, fontVariant: ['tabular-nums'] }}>{statusText(state, seconds)}</Text>
         {fromPhone && (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>

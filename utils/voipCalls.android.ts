@@ -12,7 +12,7 @@ import { API_URL } from '../constants/Config';
 
 /**
  * Android VoIP telephony via @telnyx/react-voice-commons-sdk + FCM push notifications.
- * Uses the same mobile SIP credentials (`?device=mobile`) as iOS; iOS files stay untouched.
+ * Uses its own Android SIP credentials (`?device=android`) so Web, iOS, and Android can stay logged in simultaneously.
  */
 export const voipClient = createTelnyxVoipClient({ enableAppStateManagement: true, debug: __DEV__ });
 
@@ -67,7 +67,7 @@ async function getFcmToken(): Promise<string | null> {
 }
 
 async function fetchSipCredentials(authToken: string): Promise<{ sip_username: string; password: string } | null> {
-  const response = await fetch(`${API_URL}/telephony/webrtc-credentials?device=mobile`, {
+  const response = await fetch(`${API_URL}/telephony/webrtc-credentials?device=android`, {
     headers: { Authorization: `Bearer ${authToken}`, Accept: 'application/json' },
   });
   if (!response.ok) {

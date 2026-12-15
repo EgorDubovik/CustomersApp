@@ -1,5 +1,7 @@
-import type { Call } from '@telnyx/react-voice-commons-sdk';
+import { TelnyxCallState, type Call } from '@telnyx/react-voice-commons-sdk';
+import { NativeModules } from 'react-native';
 import { API_URL } from '../constants/Config';
+import { getEmployeeByPhone } from '../components/calls/helpers';
 
 export function formatPhoneForDisplay(number: string): string {
   const digits = number.replace(/\D/g, '');
@@ -29,5 +31,48 @@ export async function findCustomerName(number: string, authToken: string): Promi
   } catch (e) {
     console.warn('[voip-android] Caller lookup failed', e);
     return null;
+  }
+}
+
+async function applyNotificationLabel(call: Call, displayName: string, formattedNumber: string): Promise<void> {
+  const bridge = NativeModules.VoicePnBridge;
+  if (!bridge) return;
+  const st = call.currentState;
+  if (st === TelnyxCallState.RINGING || st === TelnyxCallState.CONNECTING) {
+    await bridge.updateIncomingCallNotification?.(displayName, formattedNumber, call.callId).catch(() => false);
+  } else if (st === TelnyxCallState.ACTIVE) {
+    await bridge.updateOngoingCallNotification?.(displayName, formattedNumber, call.callId).catch(() => false);
+  }
+}
+
+/**
+ * Updates the Android system incoming/ongoing call notification in-place:
+ * 1. Formats phone number immediately as `+1 (XXX) XXX-XXXX`.
+ * 2. Checks in-memory company employees FIRST (no DB call if a technician is calling).
+ * 3. Otherwise queries CRM `/customers?search=...` and updates the notification in-place.
+ */
+export async function labelIncomingCall(
+  call: Call,
+  authToken: string | null,
+  employees: { name: string; phone?: string | null }[] = [],
+): Promise<void> {
+  const number = customerNumberOf(call);
+  if (!number) return;
+
+  const formatted = formatPhoneForDisplay(number);
+
+  const employee = getEmployeeByPhone(number, employees);
+  if (employee) {
+    await applyNotificationLabel(call, `${employee.name} (tech)`, formatted);
+    return;
+  }
+
+  await applyNotificationLabel(call, formatted, formatted);
+
+  if (!authToken) return;
+
+  const name = await findCustomerName(number, authToken);
+  if (name && (call.currentState === TelnyxCallState.RINGING || call.currentState === TelnyxCallState.CONNECTING || call.currentState === TelnyxCallState.ACTIVE)) {
+    await applyNotificationLabel(call, name, formatted);
   }
 }

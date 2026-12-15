@@ -1,3 +1,325 @@
+diff --git a/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/CallForegroundService.kt b/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/CallForegroundService.kt
+index 64d323f..c00efcd 100644
+--- a/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/CallForegroundService.kt
++++ b/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/CallForegroundService.kt
+@@ -1,8 +1,12 @@
+ package com.telnyx.react_voice_commons
+ 
+ import android.app.Service
++import android.content.Context
+ import android.content.Intent
+ import android.content.pm.ServiceInfo
++import android.media.AudioAttributes
++import android.media.AudioFocusRequest
++import android.media.AudioManager
+ import android.os.Build
+ import android.os.IBinder
+ import android.util.Log
+@@ -24,6 +28,56 @@ class CallForegroundService : Service() {
+         private val callForegroundServiceType =
+             ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or
+                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
++
++        private var audioFocusRequest: AudioFocusRequest? = null
++
++        fun enableCommunicationAudio(context: Context) {
++            try {
++                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
++                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++                    val attrs = AudioAttributes.Builder()
++                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
++                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
++                        .build()
++                    val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
++                        .setAudioAttributes(attrs)
++                        .setAcceptsDelayedFocusGain(false)
++                        .build()
++                    audioFocusRequest = req
++                    audioManager.requestAudioFocus(req)
++                } else {
++                    @Suppress("DEPRECATION")
++                    audioManager.requestAudioFocus(
++                        null,
++                        AudioManager.STREAM_VOICE_CALL,
++                        AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
++                    )
++                }
++                audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
++                audioManager.isMicrophoneMute = false
++                Log.d(TAG, "Audio mode set to MODE_IN_COMMUNICATION (micMute=${audioManager.isMicrophoneMute})")
++            } catch (e: Exception) {
++                Log.e(TAG, "Failed to enable communication audio mode", e)
++            }
++        }
++
++        fun disableCommunicationAudio(context: Context) {
++            try {
++                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
++                audioManager.isSpeakerphoneOn = false
++                audioManager.mode = AudioManager.MODE_NORMAL
++                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
++                    audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
++                    audioFocusRequest = null
++                } else {
++                    @Suppress("DEPRECATION")
++                    audioManager.abandonAudioFocus(null)
++                }
++                Log.d(TAG, "Audio mode restored to MODE_NORMAL")
++            } catch (e: Exception) {
++                Log.e(TAG, "Failed to restore audio mode", e)
++            }
++        }
+     }
+ 
+     override fun onBind(intent: Intent?): IBinder? {
+@@ -67,6 +121,7 @@ class CallForegroundService : Service() {
+                 startForeground(TelnyxNotificationHelper.ONGOING_CALL_NOTIFICATION_ID, notification)
+             }
+             
++            enableCommunicationAudio(this)
+             Log.d(TAG, "Foreground service started with ongoing call notification")
+         } catch (e: Exception) {
+             Log.e(TAG, "Error starting foreground service", e)
+@@ -77,6 +132,7 @@ class CallForegroundService : Service() {
+ 
+     private fun stopAsForegroundService() {
+         try {
++            disableCommunicationAudio(this)
+             // Hide the ongoing call notification
+             TelnyxNotificationHelper.hideOngoingCallNotificationFromContext(this)
+             
+@@ -91,6 +147,7 @@ class CallForegroundService : Service() {
+     }
+ 
+     override fun onDestroy() {
++        disableCommunicationAudio(this)
+         super.onDestroy()
+         Log.d(TAG, "CallForegroundService destroyed")
+     }
+diff --git a/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxMainActivity.kt b/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxMainActivity.kt
+index c96c06f..a52d202 100644
+--- a/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxMainActivity.kt
++++ b/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxMainActivity.kt
+@@ -27,10 +27,10 @@ abstract class TelnyxMainActivity : ReactActivity() {
+         handleIntent(intent)
+     }
+ 
+-    override fun onNewIntent(intent: Intent?) {
++    override fun onNewIntent(intent: Intent) {
+         super.onNewIntent(intent)
+         Log.d(TAG, "onNewIntent called")
+-        intent?.let { handleIntent(it) }
++        handleIntent(intent)
+     }
+ 
+     override fun onResume() {
+diff --git a/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxNotificationHelper.kt b/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxNotificationHelper.kt
+index 4cd1910..6183752 100644
+--- a/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxNotificationHelper.kt
++++ b/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxNotificationHelper.kt
+@@ -40,6 +40,23 @@ class TelnyxNotificationHelper(private val context: Context) {
+         private val ringtoneLock = Any()
+         private var incomingCallRingtone: Ringtone? = null
+         private var incomingCallMediaPlayer: MediaPlayer? = null
++        @Volatile private var lastIncomingCallId: String? = null
++        @Volatile private var lastIncomingMetadata: String = "{}"
++        @Volatile private var lastIncomingActivityClass: Class<*>? = null
++
++        /** Format US/CA 10- or 11-digit phone strings as `+1 (XXX) XXX-XXXX`, leaving real names untouched. */
++        fun formatPhoneForDisplay(raw: String?): String? {
++            if (raw.isNullOrBlank()) return raw
++            val trimmed = raw.trim()
++            if (trimmed.any { it.isLetter() }) return trimmed
++            val digits = trimmed.filter { it.isDigit() }
++            val national = when {
++                digits.length == 11 && digits.startsWith("1") -> digits.substring(1)
++                digits.length == 10 -> digits
++                else -> return trimmed
++            }
++            return "+1 (${national.substring(0, 3)}) ${national.substring(3, 6)}-${national.substring(6)}"
++        }
+ 
+         /**
+          * Notifications can produce only a short alert (and some OEMs suppress it when
+@@ -357,10 +374,14 @@ class TelnyxNotificationHelper(private val context: Context) {
+         callerNumber: String?,
+         callId: String,
+         metadata: String,
+-        mainActivityClass: Class<*>? = null
++        mainActivityClass: Class<*>? = null,
++        onlyAlertOnce: Boolean = false
+     ): Notification {
+-        val displayName = callerName ?: callerNumber ?: "Unknown Caller"
+-        val displayNumber = if (callerName != null && callerNumber != null) callerNumber else ""
++        val formattedName = formatPhoneForDisplay(callerName)
++        val formattedNumber = formatPhoneForDisplay(callerNumber)
++        val displayName = formattedName ?: formattedNumber ?: "Unknown Caller"
++        val displayNumber = if (formattedName != null && formattedNumber != null && formattedName != formattedNumber) formattedNumber else ""
++        val contentText = if (displayNumber.isNotEmpty()) "$displayName · $displayNumber" else displayName
+ 
+         // Use provided MainActivity class or try to find it dynamically
+         val activityClass = mainActivityClass ?: try {
+@@ -392,7 +413,8 @@ class TelnyxNotificationHelper(private val context: Context) {
+ 
+         val builder = NotificationCompat.Builder(context, getIncomingCallChannelId(context))
+             .setContentTitle("Incoming Call")
+-            .setContentText("$displayName")
++            .setContentText(contentText)
++            .setOnlyAlertOnce(onlyAlertOnce)
+             .setSmallIcon(android.R.drawable.ic_menu_call)
+             .setPriority(NotificationCompat.PRIORITY_HIGH)
+             .setCategory(NotificationCompat.CATEGORY_CALL)
+@@ -454,7 +476,11 @@ class TelnyxNotificationHelper(private val context: Context) {
+         // First, hide any existing notification to avoid conflicts
+         hideIncomingCallNotification()
+ 
+-        val notification = createIncomingCallNotification(callerName, callerNumber, callId,metadata, mainActivityClass)
++        lastIncomingCallId = callId
++        lastIncomingMetadata = metadata
++        lastIncomingActivityClass = mainActivityClass
++        
++        val notification = createIncomingCallNotification(callerName, callerNumber, callId, metadata, mainActivityClass)
+         val blockReason = notifyIfPermitted(
+             NOTIFICATION_ID,
+             notification,
+@@ -468,6 +494,45 @@ class TelnyxNotificationHelper(private val context: Context) {
+         }
+     }
+ 
++    /**
++     * Update the active incoming call notification in-place (e.g. after resolving employee or CRM name)
++     * without restarting the ringtone or resurrecting an already-dismissed notification.
++     */
++    fun updateIncomingCallNotification(
++        callerName: String?,
++        callerNumber: String?,
++        callId: String
++    ): Boolean {
++        val isActive = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
++            notificationManager.activeNotifications.any { it.id == NOTIFICATION_ID }
++        } else {
++            lastIncomingCallId == callId
++        }
++        if (!isActive) {
++            Log.d(TAG, "Skipping incoming notification update: notification $NOTIFICATION_ID is not active")
++            return false
++        }
++
++        val notification = createIncomingCallNotification(
++            callerName,
++            callerNumber,
++            callId,
++            lastIncomingMetadata,
++            lastIncomingActivityClass,
++            onlyAlertOnce = true
++        )
++        val blockReason = notifyIfPermitted(
++            NOTIFICATION_ID,
++            notification,
++            getIncomingCallChannelId(context),
++        )
++        if (blockReason == null) {
++            Log.d(TAG, "Updated incoming call notification in-place: $callerName ($callerNumber)")
++            return true
++        }
++        return false
++    }
++
+     fun showMissedCallNotification(
+         callerName: String?,
+         callerNumber: String?,
+@@ -476,8 +541,10 @@ class TelnyxNotificationHelper(private val context: Context) {
+         // Hide any existing incoming call notification first
+         hideIncomingCallNotification()
+         
+-        val displayName = callerName ?: callerNumber ?: "Unknown Caller"
+-        val displayNumber = if (callerName != null && callerNumber != null) callerNumber else ""
++        val formattedName = formatPhoneForDisplay(callerName)
++        val formattedNumber = formatPhoneForDisplay(callerNumber)
++        val displayName = formattedName ?: formattedNumber ?: "Unknown Caller"
++        val displayNumber = if (formattedName != null && formattedNumber != null && formattedName != formattedNumber) formattedNumber else ""
+         
+         val notification = NotificationCompat.Builder(context, MISSED_CALL_CHANNEL_ID)
+             .setContentTitle("Missed Call")
+@@ -531,8 +598,10 @@ class TelnyxNotificationHelper(private val context: Context) {
+         callId: String,
+         mainActivityClass: Class<*>? = null
+     ): Notification {
+-        val displayName = callerName ?: callerNumber ?: "Unknown Caller"
+-        val displayNumber = if (callerName != null && callerNumber != null) callerNumber else ""
++        val formattedName = formatPhoneForDisplay(callerName)
++        val formattedNumber = formatPhoneForDisplay(callerNumber)
++        val displayName = formattedName ?: formattedNumber ?: "Unknown Caller"
++        val displayNumber = if (formattedName != null && formattedNumber != null && formattedName != formattedNumber) formattedNumber else ""
+ 
+         // Use provided MainActivity class or try to find it dynamically
+         val activityClass = mainActivityClass ?: try {
+diff --git a/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/VoicePnBridgeModule.kt b/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/VoicePnBridgeModule.kt
+index 888e7d0..ae08dff 100644
+--- a/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/VoicePnBridgeModule.kt
++++ b/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/VoicePnBridgeModule.kt
+@@ -268,6 +268,61 @@ class VoicePnBridgeModule(reactContext: ReactApplicationContext) : ReactContextB
+         }
+     }
+ 
++    @ReactMethod
++    fun saveCallerLookupConfig(apiUrl: String?, authToken: String?, employeesJson: String?, promise: Promise) {
++        try {
++            val prefs = reactApplicationContext.getSharedPreferences("apexflow_caller_lookup", Context.MODE_PRIVATE)
++            prefs.edit()
++                .putString("api_url", apiUrl ?: "")
++                .putString("auth_token", authToken ?: "")
++                .putString("employees_json", employeesJson ?: "{}")
++                .apply()
++            promise.resolve(true)
++        } catch (e: Exception) {
++            Log.e(TAG, "Error saving caller lookup config", e)
++            promise.reject("SAVE_CALLER_LOOKUP_ERROR", e.message, e)
++        }
++    }
++
++    @ReactMethod
++    fun updateIncomingCallNotification(callerName: String?, callerNumber: String?, callId: String?, promise: Promise) {
++        try {
++            val helper = TelnyxNotificationHelper(reactApplicationContext)
++            val updated = helper.updateIncomingCallNotification(callerName, callerNumber, callId ?: "unknown")
++            promise.resolve(updated)
++        } catch (e: Exception) {
++            Log.e(TAG, "Error updating incoming call notification", e)
++            promise.reject("UPDATE_INCOMING_NOTIFICATION_ERROR", e.message, e)
++        }
++    }
++
++    @ReactMethod
++    fun updateOngoingCallNotification(callerName: String?, callerNumber: String?, callId: String?, promise: Promise) {
++        try {
++            val helper = TelnyxNotificationHelper(reactApplicationContext)
++            helper.showOngoingCallNotification(callerName ?: "Unknown Caller", callerNumber ?: "", callId ?: "unknown")
++            promise.resolve(true)
++        } catch (e: Exception) {
++            Log.e(TAG, "Error updating ongoing call notification", e)
++            promise.reject("UPDATE_ONGOING_NOTIFICATION_ERROR", e.message, e)
++        }
++    }
++
++    @ReactMethod
++    fun setCommunicationAudioEnabled(enabled: Boolean, promise: Promise) {
++        try {
++            if (enabled) {
++                CallForegroundService.enableCommunicationAudio(reactApplicationContext)
++            } else {
++                CallForegroundService.disableCommunicationAudio(reactApplicationContext)
++            }
++            promise.resolve(true)
++        } catch (e: Exception) {
++            Log.e(TAG, "Error setting communication audio mode", e)
++            promise.reject("SET_COMMUNICATION_AUDIO_ERROR", e.message, e)
++        }
++    }
++
+     @ReactMethod
+     fun setSpeakerEnabled(enabled: Boolean, promise: Promise) {
+         try {
 diff --git a/node_modules/@telnyx/react-voice-commons-sdk/ios/CallKitBridge.swift b/node_modules/@telnyx/react-voice-commons-sdk/ios/CallKitBridge.swift
 index 812dfe0..7a63b1d 100644
 --- a/node_modules/@telnyx/react-voice-commons-sdk/ios/CallKitBridge.swift
@@ -74,21 +396,3 @@ index 812dfe0..7a63b1d 100644
              let callUpdate = CXCallUpdate()
              callUpdate.remoteHandle = handle
              callUpdate.hasVideo = false
-
-diff --git a/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxMainActivity.kt b/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxMainActivity.kt
-index 0000000..1111111 100644
---- a/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxMainActivity.kt
-+++ b/node_modules/@telnyx/react-voice-commons-sdk/android/src/main/java/com/telnyx/react_voice_commons/TelnyxMainActivity.kt
-@@ -27,10 +27,10 @@ abstract class TelnyxMainActivity : ReactActivity() {
-         handleIntent(intent)
-     }
- 
--    override fun onNewIntent(intent: Intent?) {
-+    override fun onNewIntent(intent: Intent) {
-         super.onNewIntent(intent)
-         Log.d(TAG, "onNewIntent called")
--        intent?.let { handleIntent(it) }
-+        handleIntent(intent)
-     }
- 
-     override fun onResume() {

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, NativeModules, Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,7 +9,7 @@ import { CompanyPhone, useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { useColorScheme } from '@/components/useColorScheme';
 import { callsPalette } from '@/components/calls/styles';
-import { formatClock } from '@/components/calls/helpers';
+import { formatClock, getEmployeeByPhone } from '@/components/calls/helpers';
 import { customerNumberOf, findCustomerName, formatPhoneForDisplay } from '@/utils/callerLabel.android';
 import { ensureMicrophonePermission } from '@/utils/voipCalls.android';
 import { useActiveCall, useCallSeconds } from '@/hooks/useActiveCall.android';
@@ -45,7 +45,7 @@ function statusText(call: Call | null, state: TelnyxCallState | null, seconds: n
 export default function ActiveCallView({ fromPhoneId }: { fromPhoneId?: number }) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { token, companyPhones } = useAuth();
+  const { token, companyPhones, companyEmployees } = useAuth();
   const { showToast } = useToast();
   const isDark = useColorScheme() === 'dark';
   const c = isDark ? callsPalette.dark : callsPalette.light;
@@ -78,15 +78,20 @@ export default function ActiveCallView({ fromPhoneId }: { fromPhoneId?: number }
   }, []);
 
   const number = call ? (call.isIncoming ? customerNumberOf(call) : call.destination) : null;
+  const employee = number ? getEmployeeByPhone(number, companyEmployees) : null;
 
   useEffect(() => {
+    if (employee) {
+      setName(null);
+      return;
+    }
     if (!number || !token) return;
     let cancelled = false;
     findCustomerName(number, token).then((n) => !cancelled && setName(n));
     return () => {
       cancelled = true;
     };
-  }, [number, token]);
+  }, [employee, number, token]);
 
   const headerLine = call?.isIncoming ? last10(companyNumberOf(call)) : '';
   const fromPhone: CompanyPhone | undefined =
@@ -173,6 +178,7 @@ export default function ActiveCallView({ fromPhoneId }: { fromPhoneId?: number }
   const handleAnswer = async () => {
     if (!call) return;
     await ensureMicrophonePermission();
+    await NativeModules.VoicePnBridge?.setCommunicationAudioEnabled?.(true).catch(() => undefined);
     call.answer().catch(() => {});
   };
 
@@ -248,10 +254,24 @@ export default function ActiveCallView({ fromPhoneId }: { fromPhoneId?: number }
       </View>
 
       <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 24 }}>
-        <Text style={{ fontSize: 30, fontWeight: '600', color: c.text, textAlign: 'center' }} numberOfLines={2}>
-          {name || (number ? formatPhoneForDisplay(number) : '')}
-        </Text>
-        {name && number ? <Text style={{ fontSize: 16, color: c.textMuted }}>{formatPhoneForDisplay(number)}</Text> : null}
+        {employee ? (
+          <>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+              <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: employee.color || c.primary }} />
+              <Text style={{ fontSize: 30, fontWeight: '600', color: employee.color || c.text, textAlign: 'center' }} numberOfLines={2}>
+                {employee.name}
+              </Text>
+            </View>
+            {number ? <Text style={{ fontSize: 16, color: c.textMuted }}>{formatPhoneForDisplay(number)}</Text> : null}
+          </>
+        ) : (
+          <>
+            <Text style={{ fontSize: 30, fontWeight: '600', color: c.text, textAlign: 'center' }} numberOfLines={2}>
+              {name || (number ? formatPhoneForDisplay(number) : '')}
+            </Text>
+            {name && number ? <Text style={{ fontSize: 16, color: c.textMuted }}>{formatPhoneForDisplay(number)}</Text> : null}
+          </>
+        )}
         <Text style={{ fontSize: 18, color: c.textSecondary, marginTop: 6, fontVariant: ['tabular-nums'] }}>{statusText(call, state, seconds)}</Text>
         {fromPhone && (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>

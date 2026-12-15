@@ -1,4 +1,5 @@
 import { TelnyxConnectionState } from '@telnyx/react-voice-commons-sdk';
+import { NativeModules } from 'react-native';
 import { ensureMicrophonePermission, voipClient } from './voipCalls.android';
 
 export const outboundCallsSupported = true;
@@ -23,6 +24,7 @@ export async function placeOutboundCall(destination: string, companyPhone: strin
   if (!granted) {
     throw new Error('Microphone permission is required to place calls');
   }
+  await NativeModules.VoicePnBridge?.setCommunicationAudioEnabled?.(true).catch(() => undefined);
   await voipClient.newCall(
     toDialableNumber(destination),
     undefined,

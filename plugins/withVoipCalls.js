@@ -121,16 +121,114 @@ function withAndroidVoipClasses(config) {
 
       const fcmService = `package ${pkg}
 
+import android.content.Context
+import android.util.Log
 import com.google.firebase.messaging.RemoteMessage
 import com.telnyx.react_voice_commons.TelnyxFirebaseMessagingService
+import com.telnyx.react_voice_commons.TelnyxNotificationHelper
 import expo.modules.notifications.service.delegates.FirebaseMessagingDelegate
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 
 /**
  * Routes incoming Telnyx VoIP call pushes to Telnyx SDK and delegates all
  * other FCM messages (chat, appointments, etc.) to expo-notifications.
+ * Also enriches incoming call notifications in-place with employee name (instant,
+ * from SharedPreferences) or CRM customer name (async, without delaying the ring).
  */
 class ApexFlowFirebaseMessagingService : TelnyxFirebaseMessagingService() {
   private val expoDelegate by lazy { FirebaseMessagingDelegate(this) }
+
+  override fun handleTelnyxVoicePush(remoteMessage: RemoteMessage) {
+    super.handleTelnyxVoicePush(remoteMessage)
+    enrichIncomingCallNotification(remoteMessage)
+  }
+
+  private fun enrichIncomingCallNotification(remoteMessage: RemoteMessage) {
+    try {
+      var callId = "unknown"
+      var callerNumber = ""
+
+      val metadataJson = remoteMessage.data["metadata"]
+      if (!metadataJson.isNullOrBlank()) {
+        try {
+          val meta = JSONObject(metadataJson)
+          callId = meta.optString("call_id", callId)
+          callerNumber = meta.optString("caller_number", "")
+        } catch (_: Exception) {}
+      }
+      if (callId == "unknown") {
+        callId = remoteMessage.data["call_id"] ?: remoteMessage.data["telnyx_call_id"] ?: "unknown"
+      }
+      if (callerNumber.isBlank()) {
+        callerNumber = remoteMessage.data["caller_id_number"]
+          ?: remoteMessage.data["caller_number"]
+          ?: remoteMessage.data["caller_id_name"]
+          ?: remoteMessage.data["caller_name"]
+          ?: ""
+      }
+      val digits = callerNumber.filter { it.isDigit() }
+      val last10 = if (digits.length >= 10) digits.takeLast(10) else return
+      val formatted = TelnyxNotificationHelper.formatPhoneForDisplay(callerNumber) ?: callerNumber
+
+      val prefs = getSharedPreferences("apexflow_caller_lookup", Context.MODE_PRIVATE)
+      val employeesRaw = prefs.getString("employees_json", "{}") ?: "{}"
+      try {
+        val empObj = JSONObject(employeesRaw)
+        val empLabel = empObj.optString(last10, "")
+        if (empLabel.isNotBlank()) {
+          TelnyxNotificationHelper(this).updateIncomingCallNotification(empLabel, formatted, callId)
+          return
+        }
+      } catch (_: Exception) {}
+
+      val apiUrl = prefs.getString("api_url", "")?.trimEnd('/') ?: ""
+      val authToken = prefs.getString("auth_token", "") ?: ""
+      if (apiUrl.isBlank() || authToken.isBlank()) return
+
+      val appCtx = applicationContext
+      Thread {
+        try {
+          val encoded = URLEncoder.encode(callerNumber, "UTF-8")
+          val conn = (URL("\$apiUrl/customers?search=\$encoded").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 3000
+            readTimeout = 3000
+            setRequestProperty("Authorization", "Bearer \$authToken")
+            setRequestProperty("Accept", "application/json")
+          }
+          try {
+            if (conn.responseCode in 200..299) {
+              val text = conn.inputStream.bufferedReader().use { it.readText() }
+              val arr: JSONArray? = if (text.trimStart().startsWith("[")) {
+                JSONArray(text)
+              } else {
+                JSONObject(text).optJSONArray("data")
+              }
+              val first = arr?.optJSONObject(0)
+              if (first != null) {
+                val fullName = first.optString("name", "").trim().ifEmpty {
+                  "\${first.optString("first_name", "")} \${first.optString("last_name", "")}".trim()
+                }
+                if (fullName.isNotBlank()) {
+                  TelnyxNotificationHelper(appCtx).updateIncomingCallNotification(fullName, formatted, callId)
+                }
+              }
+            }
+          } finally {
+            conn.disconnect()
+          }
+        } catch (e: Exception) {
+          Log.w("ApexFlowFCM", "Background caller lookup failed", e)
+        }
+      }.start()
+    } catch (e: Exception) {
+      Log.w("ApexFlowFCM", "Could not enrich incoming call notification", e)
+    }
+  }
 
   override fun handleNonTelnyxMessage(remoteMessage: RemoteMessage) {
     expoDelegate.onMessageReceived(remoteMessage)
