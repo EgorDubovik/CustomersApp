@@ -104,6 +104,8 @@ interface AuthContextType {
   updateLocationSharingSettings: (patch: Partial<LocationSharingConfig>) => Promise<LocationSharingConfig | null>;
   /** Applies a live team_presence_update event to companyEmployees */
   updateEmployeeStatus: (userId: number, status: string) => void;
+  /** Batch-updates companyEmployees statuses from presence:sync */
+  setEmployeeStatuses: (statuses: Record<number | string, string>) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -430,12 +432,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
+  const setEmployeeStatuses = (statuses: Record<number | string, string>) => {
+    setCompanyEmployees((prev) => {
+      let changed = false;
+      const next = prev.map((e) => {
+        const status = statuses[e.id] ?? statuses[String(e.id)];
+        if (status === undefined || e.status === status) return e;
+        changed = true;
+        return { ...e, status };
+      });
+      return changed ? next : prev;
+    });
+  };
+
   // Role ids: 1 admin, 2 technician, 3 dispatcher (nestjs/src/auth/enums/role.enum.ts)
   const isStaff = !!user?.roles_ids?.some((r) => r === 1 || r === 3);
 
   return (
     <AuthContext.Provider
-      value={{ token, user, isLoading, companySettings, companyServices, companyTags, companyEmployees, companyPhones, smsDlcApproved, isStaff, callsUnread, setCallsUnread, mentionsUnread, setMentionsUnread, mentionableUserIds, login, logout, fetchInitialData, updateUserSetting, updateLocationSharingSettings, updateEmployeeStatus }}
+      value={{ token, user, isLoading, companySettings, companyServices, companyTags, companyEmployees, companyPhones, smsDlcApproved, isStaff, callsUnread, setCallsUnread, mentionsUnread, setMentionsUnread, mentionableUserIds, login, logout, fetchInitialData, updateUserSetting, updateLocationSharingSettings, updateEmployeeStatus, setEmployeeStatuses }}
     >
       {children}
     </AuthContext.Provider>

@@ -17,15 +17,19 @@ interface SocketContextType {
 
 const SocketContext = createContext<SocketContextType>({ socket: null, connected: false, reconnectCount: 0 });
 
+const HEARTBEAT_INTERVAL_MS = 10_000;
+
 /**
  * Keeps one socket.io connection alive for the signed-in user. The server authenticates
  * with the same JWT as the REST API (handshake.auth.token) and puts the socket into the
  * user:<id> / company:<id> rooms, so appointment events arrive here without subscribing.
  */
 export function SocketProvider({ children }: { children: React.ReactNode }) {
-  const { token, updateEmployeeStatus } = useAuth();
+  const { token, updateEmployeeStatus, setEmployeeStatuses } = useAuth();
   const updateEmployeeStatusRef = useRef(updateEmployeeStatus);
   updateEmployeeStatusRef.current = updateEmployeeStatus;
+  const setEmployeeStatusesRef = useRef(setEmployeeStatuses);
+  setEmployeeStatusesRef.current = setEmployeeStatuses;
   const socketRef = useRef<Socket | null>(null);
   const [socket, setSocket] = useState<Socket | null>(null);
   const [connected, setConnected] = useState(false);
@@ -52,12 +56,55 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     setSocket(s);
 
     let hadFirstConnect = false;
+    let hbTimer: ReturnType<typeof setInterval> | null = null;
+
+    const sendHeartbeat = () => {
+      if (s.connected && AppState.currentState === 'active') {
+        s.emit('presence:heartbeat');
+      }
+    };
+
+    const syncPresence = () => {
+      if (!s.connected) return;
+      s.emit('presence:sync', {}, (ack?: { statuses?: Record<number, string> }) => {
+        if (ack?.statuses) {
+          setEmployeeStatusesRef.current(ack.statuses);
+        }
+      });
+    };
+
+    const startHeartbeat = () => {
+      if (!hbTimer) {
+        sendHeartbeat();
+        hbTimer = setInterval(sendHeartbeat, HEARTBEAT_INTERVAL_MS);
+      }
+    };
+
+    const stopHeartbeat = () => {
+      if (hbTimer) {
+        clearInterval(hbTimer);
+        hbTimer = null;
+      }
+    };
+
     s.on('connect', () => {
       setConnected(true);
       if (hadFirstConnect) setReconnectCount((n) => n + 1);
       hadFirstConnect = true;
+
+      if (AppState.currentState === 'active') {
+        startHeartbeat();
+        syncPresence();
+      } else {
+        // On Android a background socket (e.g. GPS tracking) may reconnect while screen is off;
+        // make sure it does not falsely mark the user online.
+        s.emit('presence:leave');
+      }
     });
-    s.on('disconnect', () => setConnected(false));
+    s.on('disconnect', () => {
+      setConnected(false);
+      stopHeartbeat();
+    });
     s.on('connect_error', (err) => console.log('[socket] connect_error:', err.message));
     s.on('team_presence_update', (data: { userId: number; status: string }) => {
       if (data && data.userId != null && typeof data.status === 'string') {
@@ -67,11 +114,26 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
     // iOS suspends sockets in the background; make sure we come back promptly on foreground
     // instead of waiting for the next scheduled reconnection attempt.
+    // On Android the socket may stay alive in background; explicitly leave presence so
+    // backgrounded devices do not stay falsely Online.
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && !s.connected) s.connect();
+      if (state === 'active') {
+        if (s.connected) {
+          startHeartbeat();
+          syncPresence();
+        } else {
+          s.connect();
+        }
+      } else if (state === 'background') {
+        stopHeartbeat();
+        if (s.connected) {
+          s.emit('presence:leave');
+        }
+      }
     });
 
     return () => {
+      stopHeartbeat();
       sub.remove();
       s.removeAllListeners();
       s.disconnect();
