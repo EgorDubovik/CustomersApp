@@ -64,7 +64,7 @@ const fmtTime = (d: Date) => d.toLocaleTimeString('en-US', { hour: '2-digit', mi
  * Opened right after a customer is created (customerId param), or empty to search for one.
  */
 export default function CreateAppointmentScreen() {
-  const params = useLocalSearchParams<{ customerId?: string; startTime?: string }>();
+  const params = useLocalSearchParams<{ customerId?: string; startTime?: string; addressId?: string; notes?: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { token, user, companyEmployees, companyServices, companyTags } = useAuth();
@@ -93,9 +93,10 @@ export default function CreateAppointmentScreen() {
   const nextKey = useRef(1);
 
   const [techIds, setTechIds] = useState<number[]>(user?.id ? [user.id] : []);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const initialNotes = typeof params.notes === 'string' ? params.notes : '';
+  const [moreOpen, setMoreOpen] = useState(Boolean(initialNotes));
   const [tagIds, setTagIds] = useState<number[]>([]);
-  const [notes, setNotes] = useState('');
+  const [notes, setNotes] = useState(initialNotes);
   const [creating, setCreating] = useState(false);
 
   const authHeaders = useMemo(() => ({ Authorization: `Bearer ${token}`, Accept: 'application/json' }), [token]);
@@ -116,7 +117,10 @@ export default function CreateAppointmentScreen() {
         if (cancelled) return;
         const info: ICustomerInfo = { id: data.id, name: data.name, phone: data.phone, addresses: data.addresses ?? [] };
         setCustomer(info);
-        setAddress(info.addresses?.length ? info.addresses[info.addresses.length - 1] : null);
+        const preferredAddress = params.addressId
+          ? info.addresses?.find((a) => String(a.id) === String(params.addressId)) ?? null
+          : null;
+        setAddress(preferredAddress ?? (info.addresses?.length ? info.addresses[info.addresses.length - 1] : null));
       })
       .catch((err) => {
         console.error(err);

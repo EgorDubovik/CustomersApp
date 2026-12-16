@@ -19,6 +19,7 @@ import { useToast } from '@/context/ToastContext';
 import { API_URL } from '@/constants/Config';
 import { useColorScheme } from '@/components/useColorScheme';
 import AiParseModal, { AiParsedFields, PulsingOrb } from '@/components/customer/AiParseModal';
+import { parseUsAddressString } from '@/components/calls/bookingAction';
 
 type FormKey = 'name' | 'phone' | 'email' | 'line1' | 'line2' | 'city' | 'state' | 'zip';
 
@@ -30,18 +31,35 @@ export default function CreateCustomerScreen() {
   const colorScheme = useColorScheme();
   const isDark = colorScheme === 'dark';
   const themeStyles = isDark ? darkStyles : lightStyles;
-  // Pre-filled when coming from a conversation with an unknown caller
-  const { phone: presetPhone } = useLocalSearchParams<{ phone?: string }>();
+  // Pre-filled when coming from a conversation or AI booking action
+  const {
+    phone: presetPhone,
+    name: presetName,
+    email: presetEmail,
+    address: presetAddress,
+    startTime: presetStartTime,
+    notes: presetNotes,
+  } = useLocalSearchParams<{
+    phone?: string;
+    name?: string;
+    email?: string;
+    address?: string;
+    startTime?: string;
+    notes?: string;
+  }>();
 
-  const [dataForm, setDataForm] = useState({
-    name: '',
-    phone: presetPhone ? String(presetPhone).replace(/\D/g, '').replace(/^1(\d{10})$/, '$1') : '',
-    email: '',
-    line1: '',
-    line2: '',
-    city: '',
-    state: '',
-    zip: '',
+  const [dataForm, setDataForm] = useState(() => {
+    const parsedAddr = presetAddress ? parseUsAddressString(String(presetAddress)) : { line1: '', line2: '', city: '', state: '', zip: '' };
+    return {
+      name: presetName ? String(presetName) : '',
+      phone: presetPhone ? String(presetPhone).replace(/\D/g, '').replace(/^1(\d{10})$/, '$1') : '',
+      email: presetEmail ? String(presetEmail) : '',
+      line1: parsedAddr.line1,
+      line2: parsedAddr.line2,
+      city: parsedAddr.city,
+      state: parsedAddr.state,
+      zip: parsedAddr.zip,
+    };
   });
 
   const [loading, setLoading] = useState(false);
@@ -93,8 +111,14 @@ export default function CreateCustomerScreen() {
       // appointment form returns to where the customer was started from, not to this form.
       const created = await response.json().catch(() => null);
       const newId = created?.customer?.id;
-      if (newId) router.replace({ pathname: '/appointment/create', params: { customerId: String(newId) } } as any);
-      else router.back();
+      if (newId) {
+        const nextParams: Record<string, string> = { customerId: String(newId) };
+        if (presetStartTime) nextParams.startTime = String(presetStartTime);
+        if (presetNotes) nextParams.notes = String(presetNotes);
+        router.replace({ pathname: '/appointment/create', params: nextParams } as any);
+      } else {
+        router.back();
+      }
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'An error occurred while creating the customer.');

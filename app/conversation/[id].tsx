@@ -17,10 +17,12 @@ import NoteItem from '@/components/calls/NoteItem';
 import SmsComposer from '@/components/calls/SmsComposer';
 import SmsItem from '@/components/calls/SmsItem';
 import TranscriptionModal from '@/components/calls/TranscriptionModal';
+import AddAddressModal from '@/components/calls/AddAddressModal';
+import { buildCallBookingAction } from '@/components/calls/bookingAction';
 import RelatedConversationsButton from '@/components/calls/RelatedConversationsButton';
 import DropdownMenu, { type DropdownItem } from '@/components/calls/DropdownMenu';
 import { callsPalette, callsStyles as styles } from '@/components/calls/styles';
-import { ICall, ICallComment, IConversation, ISmsMedia, ISmsMessage, TimelineItem } from '@/components/calls/types';
+import { ICall, ICallComment, ICallExtractedData, IConversation, ICustomerAddress, ISmsBookingAction, ISmsMedia, ISmsMessage, TimelineItem } from '@/components/calls/types';
 import { applyCallAiStatus, applyConversationRead, applyVoicemailTranscription, type CallAiStatusEvent, formatPhoneNumber, getCompanyPhone, getCustomerPhone, getEmployeeByPhone, getMatchedCompanyPhone, isSameDay, mergeCallIntoConversation, mergeSmsIntoConversation, replaceOptimisticSms, updateOptimisticSms, type VoicemailTranscribedEvent } from '@/components/calls/helpers';
 
 const PAGE_SIZE = 15;
@@ -147,14 +149,28 @@ export default function ConversationScreen() {
     if (message?.conversation_id !== id) return;
     setConversation((prev) => (prev ? mergeSmsIntoConversation(prev, message) : prev));
   });
-  useSocketEvent<{ callId: string; summary: string; transcription: string; ai_status?: ICall['ai_status'] }>('call.ai.updated', ({ callId, summary, transcription, ai_status }) => {
-    // Summary arrived — the loading bar under the call turns into "Call summary"
-    setConversation((prev) =>
-      prev
-        ? { ...prev, calls: prev.calls?.map((x) => (x.id === callId ? { ...x, ai_status: ai_status ?? 'completed', ai_details: { ...(x.ai_details ?? {}), summary, transcription } } : x)) }
-        : prev,
-    );
-  });
+  useSocketEvent<{ callId: string; summary: string; transcription: string; extracted_data?: ICallExtractedData | null; ai_status?: ICall['ai_status'] }>(
+    'call.ai.updated',
+    ({ callId, summary, transcription, extracted_data, ai_status }) => {
+      // Summary arrived — the loading bar under the call turns into "Call summary"
+      setConversation((prev) =>
+        prev
+          ? {
+              ...prev,
+              calls: prev.calls?.map((x) =>
+                x.id === callId
+                  ? {
+                      ...x,
+                      ai_status: ai_status ?? 'completed',
+                      ai_details: { ...(x.ai_details ?? {}), summary, transcription, extracted_data: extracted_data ?? x.ai_details?.extracted_data ?? null },
+                    }
+                  : x,
+              ),
+            }
+          : prev,
+      );
+    },
+  );
   // Recording went to the transcription worker or failed: loading bar or error with retry under the call
   useSocketEvent<CallAiStatusEvent>('call.ai.status', (event) => {
     if (event?.conversationId && event.conversationId !== id) return;
@@ -167,6 +183,10 @@ export default function ConversationScreen() {
   useSocketEvent<{ conversationId: string; readAt: string }>('conversation.read', ({ conversationId, readAt }) => {
     if (conversationId !== id) return;
     setConversation((prev) => (prev ? applyConversationRead(prev, readAt) : prev));
+  });
+  useSocketEvent<{ conversationId: string; customer: NonNullable<IConversation['customer']> }>('conversation.customer.linked', ({ conversationId, customer: linked }) => {
+    if (conversationId !== id || !linked) return;
+    setConversation((prev) => (prev ? { ...prev, customer: linked, customer_name: linked.name } : prev));
   });
 
   const onCommentsChange = (call: ICall, comments: ICallComment[]) => {
@@ -329,6 +349,60 @@ export default function ConversationScreen() {
   const openCustomer = () => customer && router.push(`/customer/${customer.id}` as any);
   const createCustomer = () => router.push({ pathname: '/customer/create', params: { phone: customerPhone } } as any);
 
+  const [pendingAddressAction, setPendingAddressAction] = useState<ISmsBookingAction | null>(null);
+
+  const navigateToAppointment = useCallback(
+    (customerId: number, action: ISmsBookingAction, overrideAddressId?: number | null) => {
+      const params: Record<string, string> = { customerId: String(customerId) };
+      if (action.appointment_time) params.startTime = action.appointment_time;
+      const addrId = overrideAddressId ?? action.matched_address_id;
+      if (addrId) params.addressId = String(addrId);
+      if (action.service_details) params.notes = action.service_details;
+      router.push({ pathname: '/appointment/create', params } as any);
+    },
+    [router],
+  );
+
+  const handleBookingAction = useCallback(
+    (action: ISmsBookingAction) => {
+      if (action.type === 'create_customer') {
+        const params: Record<string, string> = {};
+        if (action.phone) params.phone = action.phone;
+        if (action.name) params.name = action.name;
+        if (action.email) params.email = action.email;
+        if (action.address) params.address = action.address;
+        if (action.appointment_time) params.startTime = action.appointment_time;
+        if (action.service_details) params.notes = action.service_details;
+        router.push({ pathname: '/customer/create', params } as any);
+        return;
+      }
+
+      if (action.type === 'create_appointment' && action.customer_id) {
+        navigateToAppointment(action.customer_id, action);
+        return;
+      }
+
+      if (action.type === 'add_address_and_book' && action.customer_id) {
+        setPendingAddressAction(action);
+      }
+    },
+    [router, navigateToAppointment],
+  );
+
+  const handleAddressSaved = useCallback(
+    (createdAddressId: number | null, updatedAddresses?: ICustomerAddress[]) => {
+      const action = pendingAddressAction;
+      setPendingAddressAction(null);
+      if (updatedAddresses) {
+        setConversation((prev) => (prev?.customer ? { ...prev, customer: { ...prev.customer, addresses: updatedAddresses } } : prev));
+      }
+      if (action?.customer_id) {
+        navigateToAppointment(action.customer_id, action, createdAddressId);
+      }
+    },
+    [pendingAddressAction, navigateToAppointment],
+  );
+
   // Tap on the title: our drop-down — open / create the customer, copy their number, copy our number
   const titleRef = useRef<View>(null);
   const [titleMenuTop, setTitleMenuTop] = useState<number | null>(null);
@@ -389,6 +463,16 @@ export default function ConversationScreen() {
             onCommentsChange={onCommentsChange}
             onShowTranscription={setTranscriptionCallId}
             onRequestSummary={requestCallSummary}
+            bookingAction={
+              employee
+                ? null
+                : buildCallBookingAction(item.data.ai_details?.extracted_data, {
+                    customer,
+                    fallbackPhone: customerPhone || (item.data.direction === 'incoming' ? item.data.from_number : item.data.to_number),
+                    companyPhones,
+                  })
+            }
+            onBookingAction={handleBookingAction}
             focusKey={isFocused(item) ? focus!.key : null}
             focusCommentId={isFocused(item) ? focus!.commentId : null}
           />
@@ -520,12 +604,23 @@ export default function ConversationScreen() {
           companyPhone={matched ?? null}
           recipientLabel={employee?.name || customer?.name || formatPhoneNumber(customerPhone) || undefined}
           onSend={handleSendSms}
+          onBookingAction={handleBookingAction}
         />
       )}
 
       {titleMenuTop !== null && <DropdownMenu top={titleMenuTop} align="left" items={titleMenuItems} isDark={isDark} onClose={() => setTitleMenuTop(null)} />}
 
       <TranscriptionModal visible={!!transcriptionCallId} onClose={() => setTranscriptionCallId(null)} callId={transcriptionCallId} token={token} isDark={isDark} />
+
+      <AddAddressModal
+        visible={!!pendingAddressAction}
+        isDark={isDark}
+        token={token}
+        customerId={pendingAddressAction?.customer_id ?? null}
+        initialAddress={pendingAddressAction?.address ?? ''}
+        onClose={() => setPendingAddressAction(null)}
+        onSaved={handleAddressSaved}
+      />
     </KeyboardAvoidingView>
   );
 }

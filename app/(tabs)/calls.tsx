@@ -238,6 +238,11 @@ export default function CallsScreen() {
     setConversations((prev) => prev.map((x) => (x.id === conversationId ? applyConversationRead(x, readAt) : x)));
   });
 
+  useSocketEvent<{ conversationId: string; customer: NonNullable<IConversation['customer']> }>('conversation.customer.linked', ({ conversationId, customer }) => {
+    if (!customer) return;
+    setConversations((prev) => prev.map((x) => (x.id === conversationId ? { ...x, customer, customer_name: customer.name } : x)));
+  });
+
   const submitSearch = () => setAppliedSearch(search.trim());
   const clearSearch = () => {
     setSearch('');

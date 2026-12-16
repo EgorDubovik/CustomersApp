@@ -22,6 +22,44 @@ export interface ITimelineUser {
   color?: string | null;
 }
 
+export interface ICallExtractedData {
+  action_type: 'new_booking' | 'recall' | 'cancelation' | 'not_booked' | null;
+  appointment_time: string | null;
+  client: {
+    name: string | null;
+    address: string | null;
+    phone: string | null;
+  } | null;
+  service_details: string | null;
+  customer_sentiment: string | null;
+  cancel_or_refusal_reason: string | null;
+}
+
+export type SmsBookingActionType = 'create_customer' | 'add_address_and_book' | 'create_appointment';
+
+export interface ISmsBookingAction {
+  type: SmsBookingActionType;
+  customer_id: number | null;
+  matched_address_id: number | null;
+  name: string | null;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  appointment_time: string | null;
+  service_details: string | null;
+}
+
+export interface ICustomerAddress {
+  id: number;
+  full?: string;
+  line1?: string;
+  line2?: string;
+  city?: string;
+  state?: string;
+  zip?: string;
+  label?: string | null;
+}
+
 export interface ICall {
   id: string;
   from_number: string;
@@ -48,7 +86,7 @@ export interface ICall {
   read_at: string | null;
   created_at: string;
   comments: ICallComment[];
-  ai_details: { summary: string | null; transcription: string | null } | null;
+  ai_details: { summary: string | null; transcription: string | null; extracted_data?: ICallExtractedData | null } | null;
 }
 
 export interface ISmsMedia {
@@ -107,7 +145,7 @@ export interface IConversation {
   calls?: ICall[];
   messages?: ISmsMessage[];
   conversation_notes?: IConversationNote[];
-  customer?: { id: number; name: string; phone?: string } | null;
+  customer?: { id: number; name: string; phone?: string; email?: string; addresses?: ICustomerAddress[] } | null;
 }
 
 export type TimelineItem =

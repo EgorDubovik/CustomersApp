@@ -7,7 +7,7 @@ import { useToast } from '@/context/ToastContext';
 import { linkify } from '@/utils/linkify';
 import AudioPlayer from './AudioPlayer';
 import { callsPalette, callsStyles as styles } from './styles';
-import { ICall, ICallComment } from './types';
+import { ICall, ICallComment, ISmsBookingAction } from './types';
 import { formatCallDuration, formatClock, getCallAttribution, getCallSummaryState, pendingTimeLeftMs } from './helpers';
 import IndeterminateBar from './IndeterminateBar';
 import CommentsSheet from './CommentsSheet';
@@ -23,6 +23,9 @@ interface Props {
   onShowTranscription: (callId: string) => void;
   /** "Request call summary": send the recording to AI transcription */
   onRequestSummary: (call: ICall) => Promise<void>;
+  /** Smart booking action derived from call.ai_details.extracted_data */
+  bookingAction?: ISmsBookingAction | null;
+  onBookingAction?: (action: ISmsBookingAction) => void;
   /** Opened from a push / Mentions: comments start open and this one is highlighted */
   focusKey?: string | null;
   focusCommentId?: string | null;
@@ -41,7 +44,7 @@ const useElapsedSeconds = (since: string | null | undefined, enabled: boolean) =
   return seconds;
 };
 
-export default function CallItem({ call, isDark, onCommentsChange, onShowTranscription, onRequestSummary, focusKey, focusCommentId }: Props) {
+export default function CallItem({ call, isDark, onCommentsChange, onShowTranscription, onRequestSummary, bookingAction, onBookingAction, focusKey, focusCommentId }: Props) {
   const c = isDark ? callsPalette.dark : callsPalette.light;
   const { showToast } = useToast();
 
@@ -281,6 +284,42 @@ export default function CallItem({ call, isDark, onCommentsChange, onShowTranscr
                   <Text style={{ flex: 1, fontSize: 12, lineHeight: 17, fontWeight: '500', color: c.text }}>{item.trim()}</Text>
                 </View>
               ))}
+              {!!bookingAction && !!onBookingAction && (
+                <Pressable
+                  onPress={() => onBookingAction(bookingAction)}
+                  style={({ pressed }) => ({
+                    marginTop: 8,
+                    borderRadius: 10,
+                    paddingVertical: 9,
+                    paddingHorizontal: 12,
+                    backgroundColor: c.primary,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    opacity: pressed ? 0.8 : 1,
+                  })}
+                >
+                  <SymbolView
+                    name={
+                      bookingAction.type === 'create_customer'
+                        ? { ios: 'person.badge.plus', android: 'person_add', web: 'person_add' }
+                        : bookingAction.type === 'add_address_and_book'
+                          ? { ios: 'mappin.and.ellipse', android: 'add_location_alt', web: 'add_location_alt' }
+                          : { ios: 'calendar.badge.plus', android: 'event', web: 'event' }
+                    }
+                    size={13}
+                    tintColor="#fff"
+                  />
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#fff' }}>
+                    {bookingAction.type === 'create_customer'
+                      ? 'Create customer'
+                      : bookingAction.type === 'add_address_and_book'
+                        ? 'Add address & book'
+                        : 'Create appointment'}
+                  </Text>
+                </Pressable>
+              )}
               <Pressable onPress={() => onShowTranscription(call.id)} hitSlop={6} style={{ alignSelf: 'flex-end', marginTop: 4 }}>
                 <Text style={{ fontSize: 12, fontWeight: '700', color: c.primary }}>Show all transcription</Text>
               </Pressable>
