@@ -19,6 +19,12 @@ import { useToast } from '@/context/ToastContext';
 import { API_URL } from '@/constants/Config';
 import { useColorScheme } from '@/components/useColorScheme';
 import AiParseModal, { AiParsedFields, PulsingOrb } from '@/components/customer/AiParseModal';
+import {
+  AddressAutocompleteSpinner,
+  AddressPrediction,
+  AddressSuggestionsList,
+  useAddressAutocomplete,
+} from '@/components/customer/AddressAutocomplete';
 import { parseUsAddressString } from '@/components/calls/bookingAction';
 
 type FormKey = 'name' | 'phone' | 'email' | 'line1' | 'line2' | 'city' | 'state' | 'zip';
@@ -66,6 +72,7 @@ export default function CreateCustomerScreen() {
   const [error, setError] = useState('');
   const [phoneError, setPhoneError] = useState(false);
   const [addressError, setAddressError] = useState(false);
+  const addressAutocomplete = useAddressAutocomplete(token);
 
   const validateForm = () => {
     let isValid = true;
@@ -129,8 +136,25 @@ export default function CreateCustomerScreen() {
 
   const handleChange = (name: string, value: string) => {
     if (name === 'phone') setPhoneError(false);
-    if (name === 'line1') setAddressError(false);
+    if (name === 'line1') {
+      setAddressError(false);
+      addressAutocomplete.onQueryChange(value);
+    }
     setDataForm({ ...dataForm, [name]: value });
+  };
+
+  const handleSelectAddress = async (prediction: AddressPrediction) => {
+    const parsed = await addressAutocomplete.selectPrediction(prediction);
+    if (!parsed) return;
+    setAddressError(false);
+    setDataForm((prev) => ({
+      ...prev,
+      line1: parsed.line1 || prev.line1,
+      ...(parsed.line2 ? { line2: parsed.line2 } : {}),
+      city: parsed.city || prev.city,
+      state: parsed.state || prev.state,
+      zip: parsed.zip || prev.zip,
+    }));
   };
 
   // ─── AI helper ───
@@ -193,6 +217,7 @@ export default function CreateCustomerScreen() {
       <ScrollView
         contentContainerStyle={[styles.scrollContent, { paddingBottom: Math.max(insets.bottom, 16) + 24 }]}
         keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         {error ? (
@@ -220,7 +245,20 @@ export default function CreateCustomerScreen() {
         <Text style={styles.sectionHeader}>Address</Text>
 
         <View style={[styles.groupContainer, themeStyles.cardBg, themeStyles.cardBorder]}>
-          <FormRow label="Street" placeholder="Required (5+ chars)" error={addressError} {...inputProps('line1')} />
+          <FormRow
+            label="Street"
+            placeholder="Required (5+ chars)"
+            error={addressError}
+            onBlur={addressAutocomplete.scheduleHide}
+            rightElement={<AddressAutocompleteSpinner visible={addressAutocomplete.loading || addressAutocomplete.selecting} isDark={isDark} />}
+            {...inputProps('line1')}
+          />
+
+          <AddressSuggestionsList
+            predictions={addressAutocomplete.predictions}
+            onSelect={handleSelectAddress}
+            isDark={isDark}
+          />
 
           <View style={[styles.separator, themeStyles.separatorColor]} />
 
@@ -267,6 +305,8 @@ function FormRow({
   highlightAt,
   error,
   isDark,
+  rightElement,
+  onBlur,
   ...inputProps
 }: {
   label: string;
@@ -276,6 +316,8 @@ function FormRow({
   highlightAt?: number;
   error?: boolean;
   isDark: boolean;
+  rightElement?: React.ReactNode;
+  onBlur?: () => void;
   keyboardType?: KeyboardTypeOptions;
   autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   autoCorrect?: boolean;
@@ -300,8 +342,10 @@ function FormRow({
         placeholderTextColor={isDark ? '#5c6e84' : '#c4c4c6'}
         value={value}
         onChangeText={onChangeText}
+        onBlur={onBlur}
         {...inputProps}
       />
+      {rightElement}
     </Animated.View>
   );
 }

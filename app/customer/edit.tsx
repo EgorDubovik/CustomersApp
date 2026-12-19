@@ -19,6 +19,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '@/context/AuthContext';
 import { API_URL } from '@/constants/Config';
 import { useColorScheme } from '@/components/useColorScheme';
+import {
+  AddressAutocompleteSpinner,
+  AddressPrediction,
+  AddressSuggestionsList,
+  useAddressAutocomplete,
+} from '@/components/customer/AddressAutocomplete';
 
 interface IAddress {
   id: string;
@@ -79,6 +85,7 @@ export default function EditCustomerScreen() {
   const [addressFormLoading, setAddressFormLoading] = useState(false);
   const [removeAddressLoading, setRemoveAddressLoading] = useState<string | null>(null);
   const [addressError, setAddressError] = useState(false);
+  const addressAutocomplete = useAddressAutocomplete(token);
 
   // Safely fetch latest details from server
   useEffect(() => {
@@ -164,6 +171,7 @@ export default function EditCustomerScreen() {
 
   // Address CRUD Logic
   const handleAddAddress = () => {
+    addressAutocomplete.clearSuggestions();
     setDataAddress({
       id: '',
       line1: '',
@@ -177,6 +185,7 @@ export default function EditCustomerScreen() {
   };
 
   const handleEditAddress = (address: IAddress) => {
+    addressAutocomplete.clearSuggestions();
     setDataAddress({
       id: address.id || '',
       line1: address.line1 || '',
@@ -187,6 +196,20 @@ export default function EditCustomerScreen() {
     });
     setAddressError(false);
     setAddressModalVisible(true);
+  };
+
+  const handleSelectAddress = async (prediction: AddressPrediction) => {
+    const parsed = await addressAutocomplete.selectPrediction(prediction);
+    if (!parsed) return;
+    setAddressError(false);
+    setDataAddress((prev) => ({
+      ...prev,
+      line1: parsed.line1 || prev.line1,
+      ...(parsed.line2 ? { line2: parsed.line2 } : {}),
+      city: parsed.city || prev.city,
+      state: parsed.state || prev.state,
+      zip: parsed.zip || prev.zip,
+    }));
   };
 
   const validateAddressForm = () => {
@@ -467,7 +490,7 @@ export default function EditCustomerScreen() {
                 </Pressable>
               </View>
 
-              <ScrollView contentContainerStyle={{ paddingBottom: 16, gap: 14 }} showsVerticalScrollIndicator={false}>
+              <ScrollView contentContainerStyle={{ paddingBottom: 16, gap: 14 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
 
                 {/* Line 1 */}
                 <View>
@@ -482,9 +505,24 @@ export default function EditCustomerScreen() {
                       placeholder="Address Line 1"
                       placeholderTextColor={isDark ? '#5c6e84' : '#c4c4c6'}
                       value={dataAddress.line1}
-                      onChangeText={(text) => setDataAddress(prev => ({ ...prev, line1: text }))}
+                      onChangeText={(text) => {
+                        setAddressError(false);
+                        setDataAddress(prev => ({ ...prev, line1: text }));
+                        addressAutocomplete.onQueryChange(text);
+                      }}
+                      onBlur={addressAutocomplete.scheduleHide}
                     />
+                    <AddressAutocompleteSpinner visible={addressAutocomplete.loading || addressAutocomplete.selecting} isDark={isDark} />
                   </View>
+                  {addressAutocomplete.predictions.length > 0 && (
+                    <View style={{ marginTop: 4, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)' }}>
+                      <AddressSuggestionsList
+                        predictions={addressAutocomplete.predictions}
+                        onSelect={handleSelectAddress}
+                        isDark={isDark}
+                      />
+                    </View>
+                  )}
                   {addressError && <Text style={{ color: '#ff3b30', fontSize: 11, marginTop: 4, marginLeft: 4 }}>Address must be at least 5 characters</Text>}
                 </View>
 
