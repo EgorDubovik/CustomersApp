@@ -3,8 +3,9 @@ import { useAuth } from './AuthContext';
 import { useSocket, useSocketEvent } from './SocketContext';
 import { createChatApi, ChatApi } from '@/components/chat/api';
 import { makeClientId, parseTaskDraft } from '@/components/chat/helpers';
+import { reactionOf } from '@/components/chat/reactions';
 import { ChatState, chatReducer, initialChatState, isPending, messageToTaskItem, unreadTotal } from '@/components/chat/reducer';
-import type { ChatAttachment, ChatConversation, ChatConversationShared, ChatEntityRef, ChatMessage, ChatReply, ChatTaskItem } from '@/components/chat/types';
+import type { ChatAttachment, ChatConversation, ChatConversationShared, ChatEntityRef, ChatMessage, ChatReactionCode, ChatReactionsUpdate, ChatReply, ChatTaskItem } from '@/components/chat/types';
 import { setActiveChatConversation } from '@/utils/pushNotifications';
 
 /** Client-side throttle for "typing" — the server drops anything more frequent anyway. */
@@ -39,6 +40,8 @@ interface ChatContextType {
   discardPending: (conversationId: number, clientId: string) => void;
   markRead: (conversationId: number) => void;
   deleteMessage: (messageId: number) => Promise<void>;
+  /** Puts my reaction instead of the previous one; the same one again removes it. */
+  toggleReaction: (message: ChatMessage, code: ChatReactionCode) => Promise<void>;
   startTask: (messageId: number) => Promise<ChatMessage>;
   completeTask: (messageId: number) => Promise<ChatMessage>;
   addTaskLog: (messageId: number, text: string) => Promise<ChatMessage>;
@@ -160,6 +163,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   useSocketEvent<{ conversation_id: number; message: ChatMessage; task_item: ChatTaskItem }>('chat:task_updated', ({ conversation_id, message, task_item }) => {
     dispatch({ type: 'taskUpdated', conversationId: conversation_id, message, taskItem: task_item, myUserId: myUserIdRef.current });
   });
+  useSocketEvent<ChatReactionsUpdate>('chat:reactions_updated', ({ conversation_id, message_id, reactions }) => {
+    dispatch({ type: 'reactionsReceived', conversationId: conversation_id, messageId: message_id, reactions });
+  });
   useSocketEvent<{ conversation_id: number; user_id: number; message_id: number }>('chat:read', ({ conversation_id, user_id, message_id }) => {
     dispatch({ type: 'readReceived', conversationId: conversation_id, userId: user_id, messageId: message_id, myUserId: myUserIdRef.current });
   });
@@ -237,6 +243,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         assignee_id: isTask ? (args.taskAssigneeId ?? null) : null,
         completed_at: null,
         task_logs: [],
+        reactions: [],
         send_status: 'sending',
       },
     });
@@ -282,6 +289,22 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     const message = await apiRef.current.deleteMessage(messageId);
     if (sessionRef.current !== epoch) return;
     dispatch({ type: 'messageReceived', message, myUserId: myUserIdRef.current });
+  }, []);
+
+  /** Shown right away; if the server refuses, my previous reaction comes back and others' stay. */
+  const toggleReaction = useCallback(async (message: ChatMessage, code: ChatReactionCode) => {
+    const epoch = sessionRef.current;
+    const target = { conversationId: message.conversation_id, messageId: message.id, userId: myUserIdRef.current };
+    const previous = reactionOf(message.reactions, target.userId);
+    const reaction = previous === code ? null : code;
+    dispatch({ type: 'userReactionSet', ...target, reaction });
+    try {
+      const update = await apiRef.current.setReaction(message.id, reaction);
+      if (sessionRef.current === epoch) dispatch({ type: 'reactionsReceived', conversationId: update.conversation_id, messageId: update.message_id, reactions: update.reactions });
+    } catch (e) {
+      if (sessionRef.current === epoch) dispatch({ type: 'userReactionSet', ...target, reaction: previous });
+      throw e;
+    }
   }, []);
 
   const applyTaskMutation = useCallback((message: ChatMessage) => {
@@ -352,6 +375,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       discardPending,
       markRead,
       deleteMessage,
+      toggleReaction,
       startTask,
       completeTask,
       addTaskLog,
@@ -375,6 +399,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       discardPending,
       markRead,
       deleteMessage,
+      toggleReaction,
       startTask,
       completeTask,
       addTaskLog,

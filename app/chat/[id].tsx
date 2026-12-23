@@ -15,7 +15,7 @@ import PhotoViewer from '@/components/chat/PhotoViewer';
 import PinnedTaskBar from '@/components/chat/PinnedTaskBar';
 import { conversationTitle, dayLabel, directPeer, isSameDay, makeNameLookup, startsNewRun } from '@/components/chat/helpers';
 import { TYPING_VISIBLE_MS } from '@/components/chat/reducer';
-import type { ChatAttachment, ChatMessage } from '@/components/chat/types';
+import type { ChatAttachment, ChatMessage, ChatReactionCode } from '@/components/chat/types';
 import { callsPalette } from '@/components/calls/styles';
 import type { BubbleAction } from '@/components/calls/HoldableBubble';
 
@@ -47,7 +47,7 @@ export default function ChatThreadScreen() {
   const c = isDark ? callsPalette.dark : callsPalette.light;
   const { companyEmployees } = useAuth();
   const { showToast } = useToast();
-  const { state, myUserId, api, setActive, loadConversation, loadMessages, markRead, send, discardPending, deleteMessage, upsertConversation } = useChat();
+  const { state, myUserId, api, setActive, loadConversation, loadMessages, markRead, send, discardPending, deleteMessage, toggleReaction, upsertConversation } = useChat();
 
   const conversation = state.conversations[conversationId];
   const thread = state.threads[conversationId];
@@ -180,6 +180,14 @@ export default function ChatThreadScreen() {
     [myUserId],
   );
 
+  const onReact = useCallback(
+    (message: ChatMessage, code: ChatReactionCode) => {
+      toggleReaction(message, code).catch((e) => showToast({ message: e.message || 'Failed to save the reaction', type: 'error' }));
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [toggleReaction],
+  );
+
   const onRetry = useCallback(
     (m: ChatMessage) => {
       if (!m.client_id) return;
@@ -272,6 +280,7 @@ export default function ChatThreadScreen() {
           getActions={getActions}
           isDark={isDark}
           onReply={setReplyTo}
+          onReact={onReact}
           onQuotePress={jumpToReply}
           onOpenPhoto={onOpenPhoto}
           onRetry={onRetry}

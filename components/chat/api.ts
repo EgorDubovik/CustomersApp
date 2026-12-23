@@ -1,5 +1,5 @@
 import { API_URL } from '@/constants/Config';
-import type { ChatAttachment, ChatCardsResponse, ChatConversation, ChatEntitySearchResult, ChatEntityType, ChatMention, ChatMessage, ChatTaskItem, SendMessagePayload } from './types';
+import type { ChatAttachment, ChatCardsResponse, ChatConversation, ChatEntitySearchResult, ChatEntityType, ChatMention, ChatMessage, ChatReactionCode, ChatReactionsUpdate, ChatTaskItem, SendMessagePayload } from './types';
 
 /**
  * REST of the internal chat (nestjs/src/chat/chat.controller.ts). Sending goes here;
@@ -52,6 +52,8 @@ export function createChatApi(token: string | null) {
     sendMessage: (id: number, payload: SendMessagePayload) => request<ChatMessage>('POST', `/chat/conversations/${id}/messages`, payload),
     markRead: (id: number, messageId: number) => request<void>('POST', `/chat/conversations/${id}/read`, { message_id: messageId }),
     deleteMessage: (messageId: number) => request<ChatMessage>('DELETE', `/chat/messages/${messageId}`),
+    /** Set my reaction; null removes it. */
+    setReaction: (messageId: number, reaction: ChatReactionCode | null) => request<ChatReactionsUpdate>('POST', `/chat/messages/${messageId}/reaction`, { reaction }),
     setMuted: (id: number, muted: boolean) => request<ChatConversation>('POST', `/chat/conversations/${id}/mute`, { muted }),
     mentions: (entityType: ChatEntityType, entityId: number) => request<ChatMention[]>('GET', `/chat/mentions${query({ entity_type: entityType, entity_id: entityId })}`),
     cards: (customerIds: number[], appointmentIds: number[]) => request<ChatCardsResponse>('POST', '/chat/cards', { customer_ids: customerIds, appointment_ids: appointmentIds }),

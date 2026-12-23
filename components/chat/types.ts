@@ -5,6 +5,21 @@ export type ChatMessageType = 'text' | 'entity' | 'system';
 export type ChatEntityType = 'customer' | 'appointment';
 export type ChatTaskStatus = 'open' | 'in_progress' | 'done';
 
+/** Codes of the standard reactions; their emoji are in reactions.ts. */
+export type ChatReactionCode = 'like' | 'dislike' | 'heart' | 'laugh' | 'wow' | 'sad' | 'clap' | 'fire';
+
+export interface ChatReaction {
+  user_id: number;
+  reaction: ChatReactionCode;
+}
+
+/** All reactions of one message: the API reply and the `chat:reactions_updated` event. */
+export interface ChatReactionsUpdate {
+  conversation_id: number;
+  message_id: number;
+  reactions: ChatReaction[];
+}
+
 export interface ChatTaskLog {
   id: number;
   message_id: number;
@@ -84,6 +99,8 @@ export interface ChatMessage {
   assignee_id: number | null;
   completed_at: string | null;
   task_logs: ChatTaskLog[];
+  /** Missing when the server is older than the app. */
+  reactions?: ChatReaction[];
   send_status?: ChatSendStatus;
 }
 

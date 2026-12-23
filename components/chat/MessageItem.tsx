@@ -5,9 +5,11 @@ import { callsPalette } from '@/components/calls/styles';
 import { PersonAvatar } from './ChatAvatar';
 import EntityCard from './EntityCard';
 import MessageTicks from './MessageTicks';
+import ReactionChips from './ReactionChips';
+import { CHAT_REACTIONS, reactionOf } from './reactions';
 import TaskMessageCard from './TaskMessageCard';
 import { isReadByPeer, messagePreview, NameLookup, systemText, timeOfDay } from './helpers';
-import type { ChatAttachment, ChatConversation, ChatMessage } from './types';
+import type { ChatAttachment, ChatConversation, ChatMessage, ChatReactionCode } from './types';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { Easing, Extrapolation, interpolate, interpolateColor, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { linkify } from '@/utils/linkify';
@@ -34,6 +36,8 @@ interface Props {
   isDark: boolean;
   /** Swipe the message to the left to reply to it. */
   onReply: (message: ChatMessage) => void;
+  /** A reaction picked in the long-press menu or tapped under the message: set, change or remove mine. */
+  onReact: (message: ChatMessage, code: ChatReactionCode) => void;
   /** Tap on the quote of a reply — scroll to the quoted message. */
   onQuotePress?: (messageId: number) => void;
   onOpenPhoto: (photos: ChatAttachment[], index: number) => void;
@@ -78,7 +82,7 @@ function MessageItem(props: Props) {
   return <UserMessage {...props} />;
 }
 
-function UserMessage({ message, conversation, myUserId, name, startsRun, highlighted, c, getActions, isDark, onReply, onQuotePress, onOpenPhoto, onRetry, onDiscard }: Props) {
+function UserMessage({ message, conversation, myUserId, name, startsRun, highlighted, c, getActions, isDark, onReply, onReact, onQuotePress, onOpenPhoto, onRetry, onDiscard }: Props) {
 
   const mine = message.sender_id === myUserId;
   const isGroup = conversation.type === 'group';
@@ -91,6 +95,13 @@ function UserMessage({ message, conversation, myUserId, name, startsRun, highlig
   const hasMedia = !message.deleted && (message.attachments.length > 0 || !!message.entity);
   const isTaskCard = message.is_task && !message.deleted;
   const isInProgressTask = isTaskCard && message.task_status === 'in_progress';
+
+  const canReact = !message.deleted && !message.send_status;
+  const myReaction = reactionOf(message.reactions, myUserId);
+  const react = (code: ChatReactionCode) => onReact(message, code);
+  const reactions = canReact
+    ? CHAT_REACTIONS.map(({ code, emoji, label }) => ({ key: code, emoji, label, selected: code === myReaction, onPress: () => react(code) }))
+    : undefined;
 
   // ─── Swipe left to reply (deleted and not-yet-sent messages can't be replied to) ───
   const canReply = !message.deleted && !message.send_status;
@@ -164,6 +175,7 @@ function UserMessage({ message, conversation, myUserId, name, startsRun, highlig
               align={mine ? 'right' : 'left'}
               isDark={isDark}
               actions={getActions(message)}
+              reactions={reactions}
               style={isInProgressTask ? { width: '100%' } : undefined}
               renderBubble={(onLongPress) =>
                 isTaskCard ? (
@@ -228,6 +240,8 @@ function UserMessage({ message, conversation, myUserId, name, startsRun, highlig
                 )
               }
             />
+
+            {!message.deleted && <ReactionChips reactions={message.reactions} myUserId={myUserId} name={name} c={c} onPick={react} />}
 
             {/* Time and ticks under the bubble, no background — as on the web */}
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2, paddingHorizontal: 4 }}>

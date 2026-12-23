@@ -175,9 +175,13 @@ export function routeForNotification(data: Record<string, unknown> | undefined):
     return `/conversation/${conversation[1]}?item=${encodeURIComponent(item)}${comment ? `&comment=${encodeURIComponent(comment)}` : ''}`;
   }
 
-  // Internal chat message — the same path in the app
+  // Internal chat message — the same path in the app; a reaction also carries ?m=<message id>,
+  // and the thread scrolls to that message
   const chatId = chatIdFromLink(link);
-  if (chatId !== null) return `/chat/${chatId}`;
+  if (chatId !== null) {
+    const messageId = link.match(/[?&]m=(\d+)/)?.[1];
+    return messageId ? `/chat/${chatId}?m=${messageId}` : `/chat/${chatId}`;
+  }
 
   // New job / rescheduled job — the app has the same path for the appointment screen
   const appointment = link.match(/^\/appointment\/(\d+)/);

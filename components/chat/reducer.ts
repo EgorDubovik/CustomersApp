@@ -1,4 +1,5 @@
-import type { ChatConversation, ChatConversationShared, ChatMessage, ChatTaskItem } from './types';
+import { withReaction } from './reactions';
+import type { ChatConversation, ChatConversationShared, ChatMessage, ChatReaction, ChatReactionCode, ChatTaskItem } from './types';
 
 /**
  * Chat state — a plain-reducer port of the web store (frontend/src/store/chatSlice.ts),
@@ -61,6 +62,8 @@ export type ChatAction =
   | { type: 'threadFailed'; conversationId: number; older: boolean }
   | { type: 'messageReceived'; message: ChatMessage; myUserId: number; taskItem?: ChatTaskItem }
   | { type: 'taskUpdated'; conversationId: number; message: ChatMessage; taskItem: ChatTaskItem; myUserId: number }
+  | { type: 'reactionsReceived'; conversationId: number; messageId: number; reactions: ChatReaction[] }
+  | { type: 'userReactionSet'; conversationId: number; messageId: number; userId: number; reaction: ChatReactionCode | null }
   | { type: 'pinnedTaskDismissed'; conversationId: number; messageId: number }
   | { type: 'messageFailed'; conversationId: number; clientId: string }
   | { type: 'pendingDiscarded'; conversationId: number; clientId: string }
@@ -159,6 +162,17 @@ function syncTaskState(state: ChatState, message: ChatMessage, myUserId: number,
       myTasks: message.task_status === 'done' ? next.myTasks.filter((t) => t.id !== message.id) : upsertMyTask(next.myTasks, item),
     };
   }
+  return next;
+}
+
+/** Changes a message's reactions wherever it is shown: in the thread and as the last one in the list. */
+function updateReactions(state: ChatState, conversationId: number, messageId: number, change: (reactions: ChatReaction[] | undefined) => ChatReaction[]): ChatState {
+  const update = (m: ChatMessage) => (m.id === messageId ? { ...m, reactions: change(m.reactions) } : m);
+  let next = state;
+  const thread = state.threads[conversationId];
+  if (thread?.items.some((m) => m.id === messageId)) next = setThread(next, conversationId, { ...thread, items: thread.items.map(update) });
+  const conversation = state.conversations[conversationId];
+  if (conversation?.last_message?.id === messageId) next = setConversation(next, { ...conversation, last_message: update(conversation.last_message) });
   return next;
 }
 
@@ -310,6 +324,12 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       }
       return syncTaskState(next, message, myUserId, taskItem);
     }
+
+    case 'reactionsReceived':
+      return updateReactions(state, action.conversationId, action.messageId, () => action.reactions);
+
+    case 'userReactionSet':
+      return updateReactions(state, action.conversationId, action.messageId, (reactions) => withReaction(reactions, action.userId, action.reaction));
 
     case 'pinnedTaskDismissed':
       return {

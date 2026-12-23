@@ -14,6 +14,15 @@ export interface BubbleAction {
   destructive?: boolean;
 }
 
+/** An emoji in the row above the lifted bubble. */
+export interface BubbleReaction {
+  key: string;
+  emoji: string;
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+}
+
 /** Lets the owner find the bubble on screen — e.g. to open the comments sheet from its place. */
 export interface HoldableBubbleHandle {
   measure: (callback: (y: number) => void) => void;
@@ -26,6 +35,8 @@ interface Props {
    */
   renderBubble: (onLongPress: () => void) => React.ReactNode;
   actions: BubbleAction[];
+  /** Emoji row shown above the bubble while its menu is open (staff chat). */
+  reactions?: BubbleReaction[];
   /** Which edge the menu lines up with — the bubble's side of the timeline. */
   align: 'left' | 'right';
   isDark: boolean;
@@ -38,6 +49,8 @@ const ROW_HEIGHT = 46;
 const MENU_PADDING = 6;
 const MENU_WIDTH = 230;
 const GAP = 8;
+const REACTION_SIZE = 40;
+const REACTIONS_PADDING = 5;
 
 type Anchor = { x: number; y: number; width: number; height: number };
 
@@ -79,7 +92,7 @@ export function BubbleMenuPortalProvider({ children }: { children: React.ReactNo
  * to happen; then the screen dims and blurs, the bubble is lifted above it in place,
  * and a menu card appears under it (or above, when there's no room).
  */
-export default forwardRef<HoldableBubbleHandle, Props>(function HoldableBubble({ renderBubble, actions, align, isDark, style }, handle) {
+export default forwardRef<HoldableBubbleHandle, Props>(function HoldableBubble({ renderBubble, actions, reactions, align, isDark, style }, handle) {
   const portal = useContext(BubbleMenuPortalContext);
   const ref = useRef<View>(null);
   useImperativeHandle(handle, () => ({
@@ -89,8 +102,9 @@ export default forwardRef<HoldableBubbleHandle, Props>(function HoldableBubble({
   const pressScale = useSharedValue(1);
   const [anchor, setAnchor] = useState<Anchor | null>(null);
 
+  const hasMenu = actions.length > 0 || !!reactions?.length;
   const open = useCallback(() => {
-    if (!actions.length) return;
+    if (!hasMenu) return;
     ref.current?.measureInWindow((x, y, w, h) => {
       // The bubble is scaled down right now; the copy must have its real size, centred the same way.
       const width = size.current.width || w;
@@ -105,7 +119,7 @@ export default forwardRef<HoldableBubbleHandle, Props>(function HoldableBubble({
         setAnchor({ x: ax, y: ay, width, height });
       }
     });
-  }, [actions.length, portal]);
+  }, [hasMenu, portal]);
 
   const pressStyle = useAnimatedStyle(() => ({ transform: [{ scale: pressScale.value }] }));
 
@@ -120,13 +134,14 @@ export default forwardRef<HoldableBubbleHandle, Props>(function HoldableBubble({
         anchor={anchor}
         align={align}
         actions={actions}
+        reactions={reactions}
         isDark={isDark}
         bubble={renderBubble(() => {})}
         useModal={false}
         onClosed={() => setAnchor(null)}
       />,
     );
-  }, [portal, anchor, align, actions, isDark, renderBubble]);
+  }, [portal, anchor, align, actions, reactions, isDark, renderBubble]);
 
   useEffect(() => {
     if (!portal) return;
@@ -144,7 +159,7 @@ export default forwardRef<HoldableBubbleHandle, Props>(function HoldableBubble({
       >
         <Pressable
           onPressIn={() => {
-            if (!actions.length) return; // nothing to open — don't pretend it's pressable
+            if (!hasMenu) return; // nothing to open — don't pretend it's pressable
             // A short delay so just scrolling past doesn't make bubbles twitch.
             pressScale.value = withDelay(90, withTiming(PRESSED_SCALE, { duration: HOLD_MS - 90, easing: Easing.out(Easing.quad) }));
           }}
@@ -158,7 +173,7 @@ export default forwardRef<HoldableBubbleHandle, Props>(function HoldableBubble({
         </Pressable>
       </Animated.View>
 
-      {!portal && anchor && <BubbleMenu anchor={anchor} align={align} actions={actions} isDark={isDark} bubble={renderBubble(() => {})} onClosed={() => setAnchor(null)} />}
+      {!portal && anchor && <BubbleMenu anchor={anchor} align={align} actions={actions} reactions={reactions} isDark={isDark} bubble={renderBubble(() => {})} onClosed={() => setAnchor(null)} />}
     </>
   );
 });
@@ -167,6 +182,7 @@ function BubbleMenu({
   anchor,
   align,
   actions,
+  reactions = [],
   isDark,
   bubble,
   useModal = true,
@@ -175,6 +191,7 @@ function BubbleMenu({
   anchor: Anchor;
   align: 'left' | 'right';
   actions: BubbleAction[];
+  reactions?: BubbleReaction[];
   isDark: boolean;
   bubble: React.ReactNode;
   useModal?: boolean;
@@ -187,8 +204,13 @@ function BubbleMenu({
   const closing = useRef(false);
 
   // ─── Where everything goes: the bubble stays where it was unless the menu doesn't fit ───
-  const menuH = actions.length * ROW_HEIGHT + MENU_PADDING * 2;
-  const topLimit = insets.top + 12;
+  const menuH = actions.length ? actions.length * ROW_HEIGHT + MENU_PADDING * 2 : 0;
+  // The emoji row must fit in one line even on the narrowest phone.
+  const reactionSize = Math.min(REACTION_SIZE, Math.floor((screenW - 24 - REACTIONS_PADDING * 2) / Math.max(1, reactions.length)));
+  const reactionsW = reactionSize * reactions.length + REACTIONS_PADDING * 2;
+  const reactionsH = reactions.length ? reactionSize + REACTIONS_PADDING * 2 : 0;
+  // Room for the emoji row is kept above the bubble, so it never slides under the status bar.
+  const topLimit = insets.top + 12 + (reactionsH ? reactionsH + GAP : 0);
   const bottomLimit = screenH - insets.bottom - 12;
   const previewH = Math.min(anchor.height, Math.max(80, bottomLimit - topLimit - menuH - GAP));
   let top = anchor.y;
@@ -197,6 +219,7 @@ function BubbleMenu({
   const menuTop = top + previewH + GAP;
   const menuW = Math.min(MENU_WIDTH, screenW - 24);
   const menuX = align === 'right' ? Math.min(screenW - 12 - menuW, anchor.x + anchor.width - menuW) : Math.max(12, anchor.x);
+  const reactionsX = Math.max(12, Math.min(screenW - 12 - reactionsW, align === 'right' ? anchor.x + anchor.width - reactionsW : anchor.x));
   const shiftY = anchor.y - top; // how far the bubble moves to make room
 
   useEffect(() => {
@@ -240,6 +263,11 @@ function BubbleMenu({
     transform: [{ translateY: -10 * (1 - progress.value) }, { scale: 0.85 + 0.15 * progress.value }],
   }));
 
+  const reactionsStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(1, progress.value),
+    transform: [{ translateY: 10 * (1 - progress.value) }, { scale: 0.85 + 0.15 * progress.value }],
+  }));
+
   const content = (
     <>
       <Pressable style={StyleSheet.absoluteFill} onPress={() => close()} accessibilityLabel="Close menu">
@@ -257,48 +285,99 @@ function BubbleMenu({
         {bubble}
       </Animated.View>
 
-      <Animated.View
-        style={[
-          {
-            position: 'absolute',
-            top: menuTop,
-            left: menuX,
-            width: menuW,
-            paddingVertical: MENU_PADDING,
-            borderRadius: 14,
-            backgroundColor: c.card,
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: c.cardBorder,
-            shadowColor: '#000',
-            shadowOpacity: 0.18,
-            shadowRadius: 16,
-            shadowOffset: { width: 0, height: 6 },
-            elevation: 10,
-            transformOrigin: align === 'right' ? 'top right' : 'top left',
-          },
-          menuStyle,
-        ]}
-      >
-        {actions.map((a, i) => (
-          <Pressable
-            key={a.key}
-            onPress={() => close(a.onPress)}
-            style={({ pressed }) => ({
-              height: ROW_HEIGHT,
+      {reactions.length > 0 && (
+        <Animated.View
+          style={[
+            {
+              position: 'absolute',
+              top: top - GAP - reactionsH,
+              left: reactionsX,
+              width: reactionsW,
+              height: reactionsH,
+              padding: REACTIONS_PADDING,
               flexDirection: 'row',
-              alignItems: 'center',
-              gap: 12,
-              paddingHorizontal: 14,
-              backgroundColor: pressed ? c.inputBg : 'transparent',
-              borderTopWidth: i === 0 ? 0 : StyleSheet.hairlineWidth,
-              borderTopColor: c.cardBorder,
-            })}
-          >
-            <SymbolView name={a.icon} size={18} tintColor={a.destructive ? c.danger : c.textMuted} />
-            <Text style={{ flex: 1, fontSize: 15, fontWeight: '600', color: a.destructive ? c.danger : c.text }}>{a.label}</Text>
-          </Pressable>
-        ))}
-      </Animated.View>
+              borderRadius: reactionsH / 2,
+              backgroundColor: c.card,
+              shadowColor: '#000',
+              shadowOpacity: 0.18,
+              shadowRadius: 16,
+              shadowOffset: { width: 0, height: 6 },
+              elevation: 10,
+              transformOrigin: align === 'right' ? 'bottom right' : 'bottom left',
+            },
+            reactionsStyle,
+          ]}
+        >
+          {reactions.map((r) => (
+            <Pressable
+              key={r.key}
+              onPress={() => close(r.onPress)}
+              accessibilityRole="button"
+              accessibilityLabel={r.label}
+              accessibilityState={{ selected: r.selected }}
+              style={({ pressed }) => ({
+                width: reactionSize,
+                height: reactionSize,
+                borderRadius: reactionSize / 2,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: r.selected ? c.primary + '33' : 'transparent',
+                transform: [{ scale: pressed ? 1.25 : 1 }],
+              })}
+            >
+              {/* Fixed size: with large system fonts the emoji would not fit the row */}
+              <Text allowFontScaling={false} style={{ fontSize: Math.round(reactionSize * 0.62) }}>
+                {r.emoji}
+              </Text>
+            </Pressable>
+          ))}
+        </Animated.View>
+      )}
+
+      {actions.length > 0 && (
+        <Animated.View
+          style={[
+            {
+              position: 'absolute',
+              top: menuTop,
+              left: menuX,
+              width: menuW,
+              paddingVertical: MENU_PADDING,
+              borderRadius: 14,
+              backgroundColor: c.card,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderColor: c.cardBorder,
+              shadowColor: '#000',
+              shadowOpacity: 0.18,
+              shadowRadius: 16,
+              shadowOffset: { width: 0, height: 6 },
+              elevation: 10,
+              transformOrigin: align === 'right' ? 'top right' : 'top left',
+            },
+            menuStyle,
+          ]}
+        >
+          {actions.map((a, i) => (
+            <Pressable
+              key={a.key}
+              onPress={() => close(a.onPress)}
+              style={({ pressed }) => ({
+                height: ROW_HEIGHT,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+                paddingHorizontal: 14,
+                backgroundColor: pressed ? c.inputBg : 'transparent',
+                borderTopWidth: i === 0 ? 0 : StyleSheet.hairlineWidth,
+                borderTopColor: c.cardBorder,
+              })}
+            >
+              <SymbolView name={a.icon} size={18} tintColor={a.destructive ? c.danger : c.textMuted} />
+              <Text style={{ flex: 1, fontSize: 15, fontWeight: '600', color: a.destructive ? c.danger : c.text }}>{a.label}</Text>
+            </Pressable>
+          ))}
+        </Animated.View>
+      )}
     </>
   );
 

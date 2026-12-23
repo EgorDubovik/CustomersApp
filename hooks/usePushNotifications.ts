@@ -42,11 +42,15 @@ export function usePushNotifications() {
     const route = routeForNotification(lastResponse.notification.request.content.data);
     if (!route) return;
 
-    const chat = route.match(/^\/chat\/(\d+)$/);
+    const chat = route.match(/^\/chat\/(\d+)(?:\?m=(\d+))?$/);
     if (chat) {
       // Already reading this chat (the phone just slept on it) — the message is
       // on screen, opening it again would stack a second copy of the thread.
-      if (Number(chat[1]) === getActiveChatConversation()) return;
+      if (Number(chat[1]) === getActiveChatConversation()) {
+        // …but a reaction may be to an old message: scroll the open thread to it
+        if (chat[2]) router.setParams({ m: chat[2] });
+        return;
+      }
       // Like any messenger: the thread sits on top of the chat list, so Back
       // goes to the list, not to whatever screen happened to be open before.
       router.dismissTo('/(tabs)/chat' as any);
