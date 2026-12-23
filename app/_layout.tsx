@@ -93,10 +93,10 @@ function RootLayoutNav() {
   useEffect(() => {
     if (isLoading || isSettingsLoading) return;
 
-    const inAuthGroup = segments[0] === 'login';
+    const inAuthGroup = segments[0] === 'login' || segments[0] === 'forgot-password';
 
     if (!token && !inAuthGroup) {
-      // If user is not authenticated and not on login page, redirect to login
+      // If user is not authenticated and not on a signed-out screen, redirect to login
       router.replace('/login');
     } else if (token && inAuthGroup) {
       // If user is authenticated and on login page, redirect to main tabs
@@ -128,6 +128,7 @@ function RootLayoutNav() {
       <ToastProvider>
         <Stack>
           <Stack.Screen name="login" options={{ headerShown: false }} />
+          <Stack.Screen name="forgot-password" options={{ headerShown: false }} />
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
           <Stack.Screen name="customers" options={{ headerShown: false }} />
           <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
