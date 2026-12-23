@@ -71,16 +71,16 @@ export default function TabLayout() {
         },
       }}>
       <Tabs.Screen
-        name="customers"
+        name="dashboard"
         options={{
-          title: 'Customers',
+          title: 'Dashboard',
           headerShown: false,
           tabBarIcon: ({ color, focused }) => (
             <SymbolView
               name={{
-                ios: focused ? 'person.3.fill' : 'person.3',
-                android: 'people',
-                web: 'people',
+                ios: focused ? 'chart.bar.fill' : 'chart.bar',
+                android: 'bar_chart',
+                web: 'bar_chart',
               }}
               tintColor={color}
               size={24}

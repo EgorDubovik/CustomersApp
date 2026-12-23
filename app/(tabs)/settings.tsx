@@ -586,6 +586,35 @@ export default function SettingsScreen() {
       </SettingSection>
 
       <SettingSection title="Account">
+        {user && (
+          <View style={styles.row} lightColor="#ffffff" darkColor="#18181b">
+            <View style={styles.rowLeft} lightColor="transparent" darkColor="transparent">
+              <View
+                style={[styles.userAvatar, { backgroundColor: user.color || Colors[colorScheme].tint }]}
+                lightColor={user.color || Colors[colorScheme].tint}
+                darkColor={user.color || Colors[colorScheme].tint}
+              >
+                <Text style={styles.userAvatarText}>
+                  {(user.name || '')
+                    .trim()
+                    .split(/\s+/)
+                    .filter(Boolean)
+                    .slice(0, 2)
+                    .map((p) => p[0]?.toUpperCase())
+                    .join('') || '?'}
+                </Text>
+              </View>
+              <View style={{ flex: 1 }} lightColor="transparent" darkColor="transparent">
+                <Text style={[styles.rowTitle, { color: Colors[colorScheme].text }]} numberOfLines={1}>
+                  {user.name}
+                </Text>
+                <Text style={[styles.rowSubtitle, { color: isDark ? '#a1a1aa' : '#64748b' }]} numberOfLines={1}>
+                  {user.email}
+                </Text>
+              </View>
+            </View>
+          </View>
+        )}
         <Pressable
           onPress={handleLogout}
           style={({ pressed }) => [
@@ -667,6 +696,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 12,
+  },
+  userAvatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 12,
+  },
+  userAvatarText: {
+    color: '#ffffff',
+    fontSize: 14,
+    fontWeight: '700',
   },
   rowTitle: {
     fontSize: 16,

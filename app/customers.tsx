@@ -277,7 +277,17 @@ export default function CustomersScreen() {
       {/* Header + search (unified with Calls & Chat) */}
       <View style={callsStyles.searchWrap}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-          <Text style={{ fontSize: 26, fontWeight: '800', color: c.text }}>Customers</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            <Pressable
+              onPress={() => router.back()}
+              hitSlop={10}
+              accessibilityLabel="Back"
+              style={({ pressed }) => [callsStyles.headerIconBtn, { backgroundColor: c.card, borderWidth: 1, borderColor: c.cardBorder }, pressed && { opacity: 0.6 }]}
+            >
+              <SymbolView name={{ ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' }} size={18} tintColor={c.text} />
+            </Pressable>
+            <Text style={{ fontSize: 26, fontWeight: '800', color: c.text }}>Customers</Text>
+          </View>
           <Pressable
             onPress={() => router.push('/customer/create')}
             hitSlop={8}
@@ -334,7 +344,7 @@ export default function CustomersScreen() {
             data={customers}
             keyExtractor={(item) => item.id.toString()}
             renderItem={renderItem}
-            contentContainerStyle={styles.flatListContent}
+            contentContainerStyle={[styles.flatListContent, { paddingBottom: Math.max(insets.bottom, 16) + 16 }]}
             keyboardDismissMode="on-drag"
             refreshControl={<RefreshControl key={refreshKey} refreshing={refreshing} onRefresh={onRefresh} tintColor={c.primary} />}
           />
