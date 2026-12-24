@@ -142,7 +142,7 @@ export default function AppointmentDetailsScreen() {
   const [openStickyCount, setOpenStickyCount] = useState<number | null>(null);
 
   // Hero map: a fixed layer behind the ScrollView, taller than the hero by half a screen.
-  // A pan gesture (same on iOS and Android — native bounce is disabled) lets the user pull
+  // A pan gesture (same on iOS and Android) lets the user pull
   // the whole content down by up to half a screen; the map layer follows at half speed so
   // the visible window grows symmetrically around the address pin.
   const [heroHeight, setHeroHeight] = useState(0);
@@ -160,8 +160,30 @@ export default function AppointmentDetailsScreen() {
   // the map and ended up scrolled under the hero once the map had closed.
   const [heroOpen, setHeroOpen] = useState(false);
 
-  const onVerticalScroll = useAnimatedScrollHandler((e) => {
-    scrollY.value = e.contentOffset.y;
+  // iOS bounce at both ends, except for a drag that starts at the very top: that one opens
+  // the map, and a bounce there would move the content a second time. Android needs no such
+  // care: its stretch doesn't change the offset and is dropped once the pull takes over.
+  const [bounces, setBounces] = useState(false);
+  const bouncesNow = useSharedValue(false);
+  const updateBounces = (value: boolean) => {
+    'worklet';
+    if (bouncesNow.value === value) return;
+    bouncesNow.value = value;
+    runOnJS(setBounces)(value);
+  };
+
+  const onVerticalScroll = useAnimatedScrollHandler({
+    onScroll: (e) => {
+      scrollY.value = e.contentOffset.y;
+      if (e.contentOffset.y > 1) updateBounces(true);
+    },
+    // Exactly at the top; a negative offset is still bouncing back and ends with momentum
+    onEndDrag: (e) => {
+      if (Math.abs(e.contentOffset.y) < 1) updateBounces(false);
+    },
+    onMomentumEnd: (e) => {
+      if (e.contentOffset.y < 1) updateBounces(false);
+    },
   });
 
   // Shared by both pull gestures (the whole screen and the handle under the top buttons)
@@ -273,13 +295,14 @@ export default function AppointmentDetailsScreen() {
   }));
   // The whole fixed background scrolls away with the content, otherwise its gradient would
   // show through the transparent bottom padding once the user scrolls to the end.
+  // Past the top (iOS bounce) it stays put, so no gap opens above the map.
   const fixedBgStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: -scrollY.value }],
+    transform: [{ translateY: -Math.max(0, scrollY.value) }],
   }));
   const mapLayerStyle = useAnimatedStyle(() => {
     const base = -(mapHeight - heroHeight) / 2; // centre the tall image on the hero
-    // Open up at half speed while pulling (scrolling is handled by fixedBgStyle)
-    return { transform: [{ translateY: base + pullY.value / 2 }] };
+    // Open up at half speed while pulling or bouncing (scrolling is handled by fixedBgStyle)
+    return { transform: [{ translateY: base + (pullY.value + Math.max(0, -scrollY.value)) / 2 }] };
   });
   // The scrim thins out as the map opens so the revealed area reads as a map, not a dimmed banner
   const heroScrimStyle = useAnimatedStyle(() => ({
@@ -695,8 +718,8 @@ export default function AppointmentDetailsScreen() {
             stickyHeaderIndices={[1]}
             onScroll={onVerticalScroll}
             scrollEventThrottle={16}
-            bounces={false}
-            overScrollMode="never"
+            bounces={bounces}
+            overScrollMode="auto"
           >
             {/* Child 0: hero + actions + timer. Child 1: sticky tab bar. Child 2: tab content. */}
             <View>
