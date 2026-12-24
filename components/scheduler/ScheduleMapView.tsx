@@ -1,7 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   Linking,
   Platform,
   Pressable,
@@ -18,7 +17,6 @@ import Animated, {
   FadeInDown,
   FadeOutDown,
   runOnJS,
-  useAnimatedStyle,
   useSharedValue,
 } from 'react-native-reanimated';
 import { MAPBOX_TOKEN } from '@/constants/Config';
@@ -36,6 +34,7 @@ import {
   isLocationStale,
   openNavigationToCoords,
 } from '@/utils/locationSharing';
+import MapTileLayer, { type MapLayer, type MapMotion } from './components/MapTileLayer';
 import { formatDate } from './utils/TimeHelper';
 import { parseLocalDateTime } from './utils/weeks';
 import {
@@ -64,7 +63,31 @@ interface ScheduleMapViewProps {
   onOpenAppointment: (id: number | string) => void;
 }
 
-const DEFAULT_CAMERA = { centerLng: -96.7471829, centerLat: 33.113929, zoom: 11 };
+interface Camera {
+  centerLng: number;
+  centerLat: number;
+  zoom: number;
+}
+
+const DEFAULT_CAMERA: Camera = { centerLng: -96.7471829, centerLat: 33.113929, zoom: 11 };
+const MIN_ZOOM = 4;
+const MAX_ZOOM = 17;
+/** An older layer under the current one is dropped after this even if some tile never loads */
+const OLD_LAYERS_TIMEOUT = 3000;
+
+function layerFromCamera(id: number, cam: Camera): MapLayer {
+  const cx = lngToWorldX(cam.centerLng, cam.zoom);
+  const cy = latToWorldY(cam.centerLat, cam.zoom);
+  return { id, zoom: cam.zoom, cx, cy, viewX: cx, viewY: cy };
+}
+
+function cameraOfLayer(layer: MapLayer): Camera {
+  return {
+    centerLng: worldXToLng(layer.viewX, layer.zoom),
+    centerLat: worldYToLat(layer.viewY, layer.zoom),
+    zoom: layer.zoom,
+  };
+}
 
 function isSameDay(a: Date, b: Date): boolean {
   return (
@@ -119,7 +142,17 @@ export default function ScheduleMapView({
   }, [techRoutes]);
 
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
-  const [camera, setCamera] = useState(DEFAULT_CAMERA);
+  // Bottom to top; the last one is the map itself, the others only cover for its loading tiles
+  const [layers, setLayers] = useState<MapLayer[]>(() => [layerFromCamera(0, DEFAULT_CAMERA)]);
+  const layer = layers[layers.length - 1];
+
+  const setCamera = useCallback((next: Camera | ((prev: Camera) => Camera)) => {
+    setLayers((prev) => {
+      const top = prev[prev.length - 1];
+      const cam = typeof next === 'function' ? next(cameraOfLayer(top)) : next;
+      return [...prev.slice(-2), layerFromCamera(top.id + 1, cam)];
+    });
+  }, []);
   const [routeGeoms, setRouteGeoms] = useState<Record<number, RouteGeometry>>({});
   const [routesLoading, setRoutesLoading] = useState(false);
   const [focusedTech, setFocusedTech] = useState<number | null>(null);
@@ -208,7 +241,7 @@ export default function ScheduleMapView({
       if (pts.length === 0) return;
       setCamera(fitBoundsCamera(pts, viewport.width, viewport.height, 84));
     },
-    [dayAppointments, liveTechLocations, showLiveTechs, viewport.width, viewport.height, focusedTech],
+    [dayAppointments, liveTechLocations, showLiveTechs, viewport.width, viewport.height, focusedTech, setCamera],
   );
 
   // Auto-fit when viewport is first measured or day's stops change
@@ -226,61 +259,110 @@ export default function ScheduleMapView({
   }, [viewport.width, viewport.height, selectedDate, dayAppointments, liveTechLocations, fitAllStops]);
 
   // ─── Pan & Pinch Gestures ──────────────────────────────────────────────────
-  const dragX = useSharedValue(0);
-  const dragY = useSharedValue(0);
-  const pinchScale = useSharedValue(1);
-  const cameraRef = useRef(camera);
-  cameraRef.current = camera;
+  // Letting go changes neither the layout nor the shift already on screen, it only adds tiles.
+  // (Re-laying the content out and zeroing the shift landed in different frames — a visible jerk.)
+  const motion = useSharedValue<MapMotion>({ layerId: 0, ox: 0, oy: 0, dx: 0, dy: 0, scale: 1 });
+  const currentLayerId = useSharedValue(0);
+  const panning = useSharedValue(false);
+  const pinching = useSharedValue(false);
 
-  const commitPan = useCallback((tx: number, ty: number) => {
-    const cam = cameraRef.current;
-    const cx = lngToWorldX(cam.centerLng, cam.zoom) - tx;
-    const cy = latToWorldY(cam.centerLat, cam.zoom) - ty;
-    setCamera({
-      centerLng: worldXToLng(cx, cam.zoom),
-      centerLat: worldYToLat(cy, cam.zoom),
-      zoom: cam.zoom,
+  useLayoutEffect(() => {
+    currentLayerId.value = layer.id;
+  }, [layer.id, currentLayerId]);
+
+  const commitPan = useCallback((layerId: number, ox: number, oy: number) => {
+    setLayers((prev) => {
+      const top = prev[prev.length - 1];
+      if (top.id !== layerId) return prev;
+      return [...prev.slice(0, -1), { ...top, viewX: top.cx - ox, viewY: top.cy - oy }];
     });
-    dragX.value = 0;
-    dragY.value = 0;
-  }, [dragX, dragY]);
+  }, []);
 
-  const commitPinch = useCallback((scale: number) => {
-    const cam = cameraRef.current;
-    const nextZoom = Math.max(4, Math.min(17, cam.zoom + Math.log2(scale)));
-    setCamera({ ...cam, zoom: nextZoom });
-    pinchScale.value = 1;
-  }, [pinchScale]);
+  const commitZoom = useCallback((layerId: number, ox: number, oy: number, scale: number) => {
+    setLayers((prev) => {
+      const top = prev[prev.length - 1];
+      if (top.id !== layerId) return prev;
+      const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, top.zoom + Math.log2(scale)));
+      const k = Math.pow(2, zoom - top.zoom);
+      const cx = (top.cx - ox) * k;
+      const cy = (top.cy - oy) * k;
+      return [...prev.slice(-2), { id: top.id + 1, zoom, cx, cy, viewX: cx, viewY: cy }];
+    });
+  }, []);
+
+  // The older layers go as soon as the current one is covered with tiles
+  const dropOldLayers = useCallback((layerId: number) => {
+    setLayers((prev) => (prev.length > 1 && prev[prev.length - 1].id === layerId ? prev.slice(-1) : prev));
+  }, []);
+
+  useEffect(() => {
+    if (layers.length < 2) return;
+    const timer = setTimeout(() => dropOldLayers(layer.id), OLD_LAYERS_TIMEOUT);
+    return () => clearTimeout(timer);
+  }, [layers.length, layer.id, dropOldLayers]);
 
   const clearSelection = useCallback(() => {
     setSelectedApp(null);
     setSelectedTechId(null);
   }, []);
 
+  // The first gesture on a new layer starts from zero; until then the layer ignores the old values
+  const beginMotion = useCallback(() => {
+    'worklet';
+    if (motion.value.layerId !== currentLayerId.value) {
+      motion.value = { layerId: currentLayerId.value, ox: 0, oy: 0, dx: 0, dy: 0, scale: 1 };
+    }
+  }, [motion, currentLayerId]);
+
+  // Folds the finished drag into the settled shift (same picture) and, once no finger is left
+  // working on the map, tells React where it ended up. Pan and pinch run together, so one commit.
+  const endMotion = useCallback(() => {
+    'worklet';
+    const m = motion.value;
+    const next = { ...m, ox: m.ox + m.dx / m.scale, oy: m.oy + m.dy / m.scale, dx: 0, dy: 0 };
+    motion.value = next;
+    if (panning.value || pinching.value) return;
+    if (next.scale === 1) runOnJS(commitPan)(next.layerId, next.ox, next.oy);
+    else runOnJS(commitZoom)(next.layerId, next.ox, next.oy, next.scale);
+  }, [motion, panning, pinching, commitPan, commitZoom]);
+
   const panGesture = useMemo(
     () =>
       Gesture.Pan()
         .minDistance(4)
-        .onUpdate((e) => {
-          dragX.value = e.translationX;
-          dragY.value = e.translationY;
+        .onStart(() => {
+          beginMotion();
+          panning.value = true;
         })
-        .onEnd((e) => {
-          runOnJS(commitPan)(e.translationX, e.translationY);
+        .onUpdate((e) => {
+          motion.value = { ...motion.value, dx: e.translationX, dy: e.translationY };
+        })
+        .onFinalize(() => {
+          if (!panning.value) return;
+          panning.value = false;
+          endMotion();
         }),
-    [commitPan, dragX, dragY],
+    [beginMotion, endMotion, motion, panning],
   );
 
+  const minScale = Math.max(0.4, Math.pow(2, MIN_ZOOM - layer.zoom));
+  const maxScale = Math.min(3.5, Math.pow(2, MAX_ZOOM - layer.zoom));
   const pinchGesture = useMemo(
     () =>
       Gesture.Pinch()
-        .onUpdate((e) => {
-          pinchScale.value = Math.max(0.4, Math.min(3.5, e.scale));
+        .onStart(() => {
+          beginMotion();
+          pinching.value = true;
         })
-        .onEnd(() => {
-          runOnJS(commitPinch)(pinchScale.value);
+        .onUpdate((e) => {
+          motion.value = { ...motion.value, scale: Math.max(minScale, Math.min(maxScale, e.scale)) };
+        })
+        .onFinalize(() => {
+          if (!pinching.value) return;
+          pinching.value = false;
+          endMotion();
         }),
-    [commitPinch, pinchScale],
+    [beginMotion, endMotion, motion, pinching, minScale, maxScale],
   );
 
   const tapGesture = useMemo(
@@ -298,52 +380,15 @@ export default function ScheduleMapView({
     [panGesture, pinchGesture, tapGesture],
   );
 
-  const canvasAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: dragX.value },
-      { translateY: dragY.value },
-      { scale: pinchScale.value },
-    ],
-  }));
-
-  // ─── Projection & Visible Mapbox Tiles ─────────────────────────────────────
-  const tileZoom = Math.max(2, Math.min(17, Math.floor(camera.zoom)));
-  const tileScale = Math.pow(2, camera.zoom - tileZoom);
-  const tilePx = 256 * tileScale;
-  const cx = lngToWorldX(camera.centerLng, camera.zoom);
-  const cy = latToWorldY(camera.centerLat, camera.zoom);
-  const leftWorld = cx - viewport.width / 2;
-  const topWorld = cy - viewport.height / 2;
-
+  // ─── Projection ────────────────────────────────────────────────────────────
+  // Position inside the current layer: depends on the zoom only, not on how far it was panned
   const project = (lngLat: LngLat): { x: number; y: number } => ({
-    x: lngToWorldX(lngLat[0], camera.zoom) - leftWorld,
-    y: latToWorldY(lngLat[1], camera.zoom) - topWorld,
+    x: lngToWorldX(lngLat[0], layer.zoom) - layer.cx + viewport.width / 2,
+    y: latToWorldY(lngLat[1], layer.zoom) - layer.cy + viewport.height / 2,
   });
-
-  const tiles = useMemo(() => {
-    if (!MAPBOX_TOKEN || !viewport.width || !viewport.height) return [];
-    const maxTileIdx = Math.pow(2, tileZoom) - 1;
-    const minTx = Math.floor(leftWorld / tilePx) - 1;
-    const maxTx = Math.floor((leftWorld + viewport.width) / tilePx) + 1;
-    const minTy = Math.max(0, Math.floor(topWorld / tilePx) - 1);
-    const maxTy = Math.min(maxTileIdx, Math.floor((topWorld + viewport.height) / tilePx) + 1);
-    const styleId = isDark ? 'mapbox/dark-v11' : 'mapbox/streets-v12';
-    const n = maxTileIdx + 1;
-
-    const list: { key: string; url: string; left: number; top: number }[] = [];
-    for (let tx = minTx; tx <= maxTx; tx++) {
-      const wrappedTx = ((tx % n) + n) % n;
-      for (let ty = minTy; ty <= maxTy; ty++) {
-        list.push({
-          key: `${styleId}-${tileZoom}-${tx}-${ty}`,
-          url: `https://api.mapbox.com/styles/v1/${styleId}/tiles/256/${tileZoom}/${wrappedTx}/${ty}@2x?access_token=${MAPBOX_TOKEN}`,
-          left: tx * tilePx - leftWorld,
-          top: ty * tilePx - topWorld,
-        });
-      }
-    }
-    return list;
-  }, [viewport.width, viewport.height, tileZoom, tilePx, leftWorld, topWorld, isDark]);
+  // The routes canvas is one screen large and sits over the visible part of the layer
+  const routesLeft = layer.viewX - layer.cx;
+  const routesTop = layer.viewY - layer.cy;
 
   // Step date helper
   const stepDay = (delta: number) => {
@@ -355,7 +400,7 @@ export default function ScheduleMapView({
   const adjustZoom = (delta: number) => {
     setCamera((prev) => ({
       ...prev,
-      zoom: Math.max(4, Math.min(17, prev.zoom + delta)),
+      zoom: Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, prev.zoom + delta)),
     }));
   };
 
@@ -415,223 +460,224 @@ export default function ScheduleMapView({
     >
       {/* ═══ INTERACTIVE MAP CANVAS ═════════════════════════════════════════ */}
       <GestureDetector gesture={mapGesture}>
-        <Animated.View style={[StyleSheet.absoluteFill, canvasAnimatedStyle]}>
-          {/* Mapbox Raster Tiles */}
-          {tiles.map((t) => (
-            <Image
-              key={t.key}
-              source={{ uri: t.url }}
-              style={{
-                position: 'absolute',
-                left: t.left,
-                top: t.top,
-                width: tilePx + 0.5,
-                height: tilePx + 0.5,
-              }}
-              fadeDuration={0}
-            />
-          ))}
-
-          {/* Driving Routes SVG Overlay */}
-          {viewport.width > 0 && viewport.height > 0 && (
-            <Svg
-              pointerEvents="none"
+        <View collapsable={false} style={StyleSheet.absoluteFill}>
+          {layers.map((l) => (
+            <MapTileLayer
+              key={l.id}
+              layer={l}
+              current={layer}
+              motion={motion}
               width={viewport.width}
               height={viewport.height}
-              style={StyleSheet.absoluteFill}
+              isDark={isDark}
+              onReady={dropOldLayers}
             >
-              {techRoutes.map((route) => {
-                const geom = routeGeoms[route.techId];
-                if (!geom || geom.coordinates.length < 2) return null;
-                const dimmed = focusedTech !== null && focusedTech !== route.techId;
-                const pts = geom.coordinates
-                  .map((ll) => {
-                    const p = project(ll);
-                    return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
-                  })
-                  .join(' ');
-                return (
-                  <React.Fragment key={route.techId}>
-                    <Polyline
-                      points={pts}
-                      fill="none"
-                      stroke={isDark ? '#0F172A' : '#FFFFFF'}
-                      strokeWidth={7.5}
-                      strokeOpacity={dimmed ? 0.18 : 0.88}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                    <Polyline
-                      points={pts}
-                      fill="none"
-                      stroke={route.color}
-                      strokeWidth={4.2}
-                      strokeOpacity={dimmed ? 0.22 : 1}
-                      strokeDasharray={geom.byRoad ? undefined : '7,6'}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </React.Fragment>
-                );
-              })}
-            </Svg>
-          )}
+              {l.id === layer.id && (
+                <>
+                {/* Driving Routes SVG Overlay */}
+                {viewport.width > 0 && viewport.height > 0 && (
+                  <Svg
+                    pointerEvents="none"
+                    width={viewport.width}
+                    height={viewport.height}
+                    style={{ position: 'absolute', left: routesLeft, top: routesTop }}
+                  >
+                    {techRoutes.map((route) => {
+                      const geom = routeGeoms[route.techId];
+                      if (!geom || geom.coordinates.length < 2) return null;
+                      const dimmed = focusedTech !== null && focusedTech !== route.techId;
+                      const pts = geom.coordinates
+                        .map((ll) => {
+                          const p = project(ll);
+                          return `${(p.x - routesLeft).toFixed(1)},${(p.y - routesTop).toFixed(1)}`;
+                        })
+                        .join(' ');
+                      return (
+                        <React.Fragment key={route.techId}>
+                          <Polyline
+                            points={pts}
+                            fill="none"
+                            stroke={isDark ? '#0F172A' : '#FFFFFF'}
+                            strokeWidth={7.5}
+                            strokeOpacity={dimmed ? 0.18 : 0.88}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                          <Polyline
+                            points={pts}
+                            fill="none"
+                            stroke={route.color}
+                            strokeWidth={4.2}
+                            strokeOpacity={dimmed ? 0.22 : 1}
+                            strokeDasharray={geom.byRoad ? undefined : '7,6'}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </React.Fragment>
+                      );
+                    })}
+                  </Svg>
+                )}
 
-          {/* Numbered Stop Markers */}
-          {dayAppointments.map((app) => {
-            const ll = appointmentLngLat(app);
-            if (!ll) return null;
-            const pos = project(ll);
-            const badges = badgesByApp.get(String(app.id)) || [
-              { techId: 0, name: 'Unassigned', color: '#4F46E5', number: 0 },
-            ];
-            const isSelected = selectedApp != null && String(selectedApp.id) === String(app.id);
-            const isDimmed =
-              focusedTech !== null && !badges.some((b) => b.techId === focusedTech);
+                {/* Numbered Stop Markers */}
+                {dayAppointments.map((app) => {
+                  const ll = appointmentLngLat(app);
+                  if (!ll) return null;
+                  const pos = project(ll);
+                  const badges = badgesByApp.get(String(app.id)) || [
+                    { techId: 0, name: 'Unassigned', color: '#4F46E5', number: 0 },
+                  ];
+                  const isSelected = selectedApp != null && String(selectedApp.id) === String(app.id);
+                  const isDimmed =
+                    focusedTech !== null && !badges.some((b) => b.techId === focusedTech);
 
-            return (
-              <Pressable
-                key={String(app.id)}
-                onPress={() => {
-                  setSelectedTechId(null);
-                  setSelectedApp(app);
-                }}
-                hitSlop={10}
-                style={[
-                  s.markerWrap,
-                  {
-                    left: pos.x,
-                    top: pos.y,
-                    opacity: isDimmed ? 0.3 : 1,
-                    zIndex: isSelected ? 20 : 10,
-                    transform: [
-                      { translateX: -(badges.length * 14 + 4) },
-                      { translateY: -16 },
-                      { scale: isSelected ? 1.18 : 1 },
-                    ],
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    s.markerPill,
-                    {
-                      borderColor: isSelected ? '#FFFFFF' : isDark ? '#0F172A' : '#FFFFFF',
-                      borderWidth: isSelected ? 2.5 : 2,
-                      shadowOpacity: isSelected ? 0.45 : 0.28,
-                    },
-                  ]}
-                >
-                  {badges.map((b, idx) => (
-                    <View
-                      key={`${b.techId}-${idx}`}
+                  return (
+                    <Pressable
+                      key={String(app.id)}
+                      onPress={() => {
+                        setSelectedTechId(null);
+                        setSelectedApp(app);
+                      }}
+                      hitSlop={10}
                       style={[
-                        s.markerBadge,
-                        { backgroundColor: b.color },
-                      ]}
-                    >
-                      <Text style={[s.markerBadgeText, { color: textColorOn(b.color) }]}>
-                        {b.number > 0 ? b.number : '•'}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-              </Pressable>
-            );
-          })}
-
-          {/* Live Technician Location Markers */}
-          {showLiveTechs &&
-            liveTechLocations.map((loc) => {
-              const pos = project([loc.lng, loc.lat]);
-              const techColor = loc.color || '#4F46E5';
-              const fg = textColorOn(techColor);
-              const stale = isLocationStale(loc.updatedAt, nowMs);
-              const isSelected = selectedTechId === loc.userId;
-              const isDimmed = focusedTech !== null && focusedTech !== loc.userId;
-              const isMe = user?.id != null && Number(user.id) === Number(loc.userId);
-              const batColor = getBatteryColor(loc.battery, loc.isCharging);
-
-              return (
-                <Pressable
-                  key={`tech-${loc.userId}`}
-                  onPress={() => {
-                    setSelectedApp(null);
-                    setSelectedTechId(loc.userId);
-                  }}
-                  hitSlop={10}
-                  style={[
-                    s.techMarkerWrap,
-                    {
-                      left: pos.x,
-                      top: pos.y,
-                      opacity: isDimmed ? 0.3 : stale ? 0.65 : 1,
-                      zIndex: isSelected ? 35 : 25,
-                      transform: [
-                        { translateX: -36 },
-                        { translateY: -42 },
-                        { scale: isSelected ? 1.12 : 1 },
-                      ],
-                    },
-                  ]}
-                >
-                  <View style={s.techMarkerCenter}>
-                    {!stale && (
-                      <View
-                        pointerEvents="none"
-                        style={[
-                          s.techMarkerHalo,
-                          { backgroundColor: techColor, opacity: isSelected ? 0.32 : 0.2 },
-                        ]}
-                      />
-                    )}
-                    <View
-                      style={[
-                        s.techMarkerAvatar,
+                        s.markerWrap,
                         {
-                          backgroundColor: techColor,
-                          borderColor: isSelected ? '#FFFFFF' : isDark ? '#0F172A' : '#FFFFFF',
+                          left: pos.x,
+                          top: pos.y,
+                          opacity: isDimmed ? 0.3 : 1,
+                          zIndex: isSelected ? 20 : 10,
+                          transform: [
+                            { translateX: -(badges.length * 14 + 4) },
+                            { translateY: -16 },
+                            { scale: isSelected ? 1.18 : 1 },
+                          ],
                         },
                       ]}
                     >
-                      <SymbolView
-                        name={{ ios: 'person.fill', android: 'person', web: 'person' }}
-                        size={17}
-                        tintColor={fg}
-                      />
-                    </View>
-                  </View>
+                      <View
+                        style={[
+                          s.markerPill,
+                          {
+                            borderColor: isSelected ? '#FFFFFF' : isDark ? '#0F172A' : '#FFFFFF',
+                            borderWidth: isSelected ? 2.5 : 2,
+                            shadowOpacity: isSelected ? 0.45 : 0.28,
+                          },
+                        ]}
+                      >
+                        {badges.map((b, idx) => (
+                          <View
+                            key={`${b.techId}-${idx}`}
+                            style={[
+                              s.markerBadge,
+                              { backgroundColor: b.color },
+                            ]}
+                          >
+                            <Text style={[s.markerBadgeText, { color: textColorOn(b.color) }]}>
+                              {b.number > 0 ? b.number : '•'}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                    </Pressable>
+                  );
+                })}
 
-                  <View
-                    style={[
-                      s.techMarkerPointer,
-                      { borderTopColor: techColor },
-                    ]}
-                  />
+                {/* Live Technician Location Markers */}
+                {showLiveTechs &&
+                  liveTechLocations.map((loc) => {
+                    const pos = project([loc.lng, loc.lat]);
+                    const techColor = loc.color || '#4F46E5';
+                    const fg = textColorOn(techColor);
+                    const stale = isLocationStale(loc.updatedAt, nowMs);
+                    const isSelected = selectedTechId === loc.userId;
+                    const isDimmed = focusedTech !== null && focusedTech !== loc.userId;
+                    const isMe = user?.id != null && Number(user.id) === Number(loc.userId);
+                    const batColor = getBatteryColor(loc.battery, loc.isCharging);
 
-                  <View
-                    style={[
-                      s.techMarkerLabel,
-                      {
-                        backgroundColor: isDark ? 'rgba(15,23,42,0.92)' : 'rgba(255,255,255,0.95)',
-                        borderColor: isSelected ? techColor : glassBorder,
-                      },
-                    ]}
-                  >
-                    <Text style={[s.techMarkerLabelName, { color: textMain }]} numberOfLines={1}>
-                      {isMe ? 'You' : getTechFirstName(loc.name)}
-                    </Text>
-                    {loc.battery !== null && (
-                      <Text style={[s.techMarkerLabelBat, { color: batColor }]}>
-                        {loc.isCharging ? '⚡' : ''}
-                        {loc.battery}%
-                      </Text>
-                    )}
-                  </View>
-                </Pressable>
-              );
-            })}
-        </Animated.View>
+                    return (
+                      <Pressable
+                        key={`tech-${loc.userId}`}
+                        onPress={() => {
+                          setSelectedApp(null);
+                          setSelectedTechId(loc.userId);
+                        }}
+                        hitSlop={10}
+                        style={[
+                          s.techMarkerWrap,
+                          {
+                            left: pos.x,
+                            top: pos.y,
+                            opacity: isDimmed ? 0.3 : stale ? 0.65 : 1,
+                            zIndex: isSelected ? 35 : 25,
+                            transform: [
+                              { translateX: -36 },
+                              { translateY: -42 },
+                              { scale: isSelected ? 1.12 : 1 },
+                            ],
+                          },
+                        ]}
+                      >
+                        <View style={s.techMarkerCenter}>
+                          {!stale && (
+                            <View
+                              pointerEvents="none"
+                              style={[
+                                s.techMarkerHalo,
+                                { backgroundColor: techColor, opacity: isSelected ? 0.32 : 0.2 },
+                              ]}
+                            />
+                          )}
+                          <View
+                            style={[
+                              s.techMarkerAvatar,
+                              {
+                                backgroundColor: techColor,
+                                borderColor: isSelected ? '#FFFFFF' : isDark ? '#0F172A' : '#FFFFFF',
+                              },
+                            ]}
+                          >
+                            <SymbolView
+                              name={{ ios: 'person.fill', android: 'person', web: 'person' }}
+                              size={17}
+                              tintColor={fg}
+                            />
+                          </View>
+                        </View>
+
+                        <View
+                          style={[
+                            s.techMarkerPointer,
+                            { borderTopColor: techColor },
+                          ]}
+                        />
+
+                        <View
+                          style={[
+                            s.techMarkerLabel,
+                            {
+                              backgroundColor: isDark ? 'rgba(15,23,42,0.92)' : 'rgba(255,255,255,0.95)',
+                              borderColor: isSelected ? techColor : glassBorder,
+                            },
+                          ]}
+                        >
+                          <Text style={[s.techMarkerLabelName, { color: textMain }]} numberOfLines={1}>
+                            {isMe ? 'You' : getTechFirstName(loc.name)}
+                          </Text>
+                          {loc.battery !== null && (
+                            <Text style={[s.techMarkerLabelBat, { color: batColor }]}>
+                              {loc.isCharging ? '⚡' : ''}
+                              {loc.battery}%
+                            </Text>
+                          )}
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </>
+              )}
+            </MapTileLayer>
+          ))}
+        </View>
       </GestureDetector>
 
       {/* ═══ TOP DATE BAR & TECH ROUTE CHIPS ════════════════════════════════ */}
