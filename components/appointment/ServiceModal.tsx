@@ -14,19 +14,12 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
-import { LinearGradient } from 'expo-linear-gradient';
-import Animated, {
-  useSharedValue,
-  useAnimatedStyle,
-  withRepeat,
-  withTiming,
-  Easing,
-} from 'react-native-reanimated';
 import { KeyboardAvoidingView } from 'react-native';
 import { API_URL } from '@/constants/Config';
 import { CompanyService } from '@/context/AuthContext';
 import { useFocusOnOpen } from '@/hooks/useFocusOnOpen';
 import { getLastTaxable, rememberTaxable } from '@/utils/lastTaxable';
+import AiDescriptionField from './AiDescriptionField';
 import { IAppointmentDetails, IService } from './types';
 import { palette, styles } from './styles';
 
@@ -70,10 +63,8 @@ export default function ServiceModal({
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [serviceFormLoading, setServiceFormLoading] = useState(false);
 
-  // AI Description Generator states
-  const [aiStatus, setAiStatus] = useState<'none' | 'loading' | 'success' | 'error'>('none');
-  const [aiDots, setAiDots] = useState('.');
-  const aiAnim = useSharedValue(0);
+  // A saved service brings its own description: the field starts over, dropping an unfinished AI request
+  const [descriptionKey, setDescriptionKey] = useState(0);
 
   // A new service starts from its title: focus opens the keyboard and the saved services
   const titleInputRef = useFocusOnOpen(visible && !editingService);
@@ -95,57 +86,8 @@ export default function ServiceModal({
         setServiceTaxable(getLastTaxable());
       }
       setShowSuggestions(false);
-      setAiStatus('none');
     }
   }, [visible, editingService]);
-
-  // AI Glow Animation
-  useEffect(() => {
-    if (aiStatus === 'loading') {
-      aiAnim.value = withRepeat(
-        withTiming(1, { duration: 1000, easing: Easing.linear }),
-        -1,
-        true
-      );
-    } else {
-      aiAnim.value = 0;
-    }
-  }, [aiStatus]);
-
-  // AI Dots ticking
-  useEffect(() => {
-    let interval: any;
-    if (aiStatus === 'loading') {
-      setAiDots('.');
-      interval = setInterval(() => {
-        setAiDots((prev) => {
-          if (prev === '.') return '..';
-          if (prev === '..') return '...';
-          return '.';
-        });
-      }, 400);
-    } else {
-      setAiDots('.');
-    }
-    return () => {
-      if (interval) clearInterval(interval);
-    };
-  }, [aiStatus]);
-
-  const aiAnimatedStyle = useAnimatedStyle(() => {
-    return {
-      transform: [
-        {
-          scale: aiStatus === 'loading'
-            ? withTiming(1.06 + 0.04 * Math.sin(aiAnim.value * Math.PI * 2), { duration: 100 })
-            : withTiming(1, { duration: 200 })
-        }
-      ],
-      opacity: aiStatus === 'loading'
-        ? withTiming(0.6 + 0.4 * Math.sin(aiAnim.value * Math.PI * 2), { duration: 100 })
-        : withTiming(1, { duration: 200 })
-    };
-  });
 
   // Swipe gesture to close
   const panService = useRef(
@@ -165,53 +107,6 @@ export default function ServiceModal({
   const handleToggleTaxable = (value: boolean) => {
     setServiceTaxable(value);
     if (!editingService) rememberTaxable(value);
-  };
-
-  const handleAI = async () => {
-    if (aiStatus === 'loading' || !token) return;
-
-    if (!serviceDescription.trim()) {
-      Alert.alert('Required Field', 'Please fill in description field');
-      setAiStatus('error');
-      setTimeout(() => {
-        setAiStatus('none');
-      }, 2000);
-      return;
-    }
-
-    setAiStatus('loading');
-    try {
-      const response = await fetch(`${API_URL}/jobs/generate-report`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          title: serviceTitle,
-          description: serviceDescription,
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`AI generation request failed: status ${response.status}`);
-      }
-
-      const resData = await response.json();
-      if (resData.report) {
-        setServiceDescription(resData.report);
-        setAiStatus('success');
-        setTimeout(() => {
-          setAiStatus('none');
-        }, 2000);
-      } else {
-        throw new Error('AI response is missing the report field');
-      }
-    } catch (err: any) {
-      console.error(err);
-      Alert.alert('Error', err.message || 'AI failed to generate answer');
-      setAiStatus('none');
-    }
   };
 
   const handleSaveService = async () => {
@@ -330,6 +225,7 @@ export default function ServiceModal({
     setServiceTitle(item.title);
     setServicePrice(parseFloat(item.price).toString());
     setServiceDescription(item.description || '');
+    setDescriptionKey((k) => k + 1);
     setShowSuggestions(false);
   };
 
@@ -392,6 +288,8 @@ export default function ServiceModal({
                     setShowSuggestions(true);
                   }}
                   onFocus={() => setShowSuggestions(true)}
+                  // Picking a suggestion doesn't blur: the form's ScrollView hands such taps through
+                  onBlur={() => setShowSuggestions(false)}
                 />
 
                 {/* Autocomplete suggestions */}
@@ -438,68 +336,14 @@ export default function ServiceModal({
                 />
               </View>
 
-              {/* Description input */}
-              <View>
-                <Text style={[styles.formLabel, { color: c.textMuted }]}>Description</Text>
-                <TextInput
-                  style={[
-                    styles.formInput,
-                    {
-                      backgroundColor: aiStatus === 'success'
-                        ? (isDark ? 'rgba(16, 185, 129, 0.15)' : 'rgba(16, 185, 129, 0.08)')
-                        : c.inputBg,
-                      color: c.text,
-                      borderColor: aiStatus === 'success'
-                        ? '#10B981'
-                        : c.cardBorder,
-                      height: 80,
-                      textAlignVertical: 'top',
-                    },
-                  ]}
-                  placeholder="Enter service description..."
-                  placeholderTextColor={c.textMuted}
-                  multiline={true}
-                  value={serviceDescription}
-                  onChangeText={setServiceDescription}
-                />
-
-                {/* AI Generate Button (Below description, styled like the photo) */}
-                <Pressable
-                  onPress={handleAI}
-                  disabled={aiStatus === 'loading'}
-                  style={({ pressed }) => [
-                    styles.aiButtonContainer,
-                    pressed && { opacity: 0.8 },
-                  ]}
-                >
-                  <Animated.View style={[styles.aiButtonGlow, aiAnimatedStyle]}>
-                    <LinearGradient
-                      colors={['#3B82F6', '#8B5CF6', '#D946EF']} // vibrant blue-to-purple gradient matching the photo
-                      start={{ x: 0, y: 0 }}
-                      end={{ x: 1, y: 0 }}
-                      style={styles.aiButtonGradient}
-                    >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                        <SymbolView
-                          name={{ ios: 'sparkles', android: 'auto_awesome', web: 'auto_awesome' }}
-                          size={16}
-                          tintColor="#ffffff"
-                        />
-                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                          <Text style={{ fontSize: 14, fontWeight: '700', color: '#ffffff' }}>
-                            {aiStatus === 'loading' ? 'Generating' : 'AI Generate'}
-                          </Text>
-                          {aiStatus === 'loading' && (
-                            <Text style={{ fontSize: 14, fontWeight: '700', color: '#ffffff', width: 24, marginLeft: 2 }}>
-                              {aiDots}
-                            </Text>
-                          )}
-                        </View>
-                      </View>
-                    </LinearGradient>
-                  </Animated.View>
-                </Pressable>
-              </View>
+              <AiDescriptionField
+                key={descriptionKey}
+                value={serviceDescription}
+                onChange={setServiceDescription}
+                title={serviceTitle}
+                token={token}
+                isDark={isDark}
+              />
 
               {/* Taxable switch row */}
               <View style={styles.switchRow}>

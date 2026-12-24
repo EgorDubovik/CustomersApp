@@ -618,28 +618,6 @@ export const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  aiButtonContainer: {
-    marginTop: 12,
-    borderRadius: 12,
-    overflow: 'hidden',
-    alignSelf: 'flex-end',
-  },
-  aiButtonGlow: {
-    borderRadius: 12,
-    shadowColor: '#8B5CF6',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  aiButtonGradient: {
-    height: 38,
-    paddingHorizontal: 14,
-    borderRadius: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   paymentRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
