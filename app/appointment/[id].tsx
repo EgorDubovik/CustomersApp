@@ -888,21 +888,21 @@ export default function AppointmentDetailsScreen() {
                     </View>
                   </Pressable>
 
-                  {/* Actions about the time: move this visit / book a new one from it */}
+                  {/* Actions about the time: book a new visit from this one / move it */}
                   <View style={styles.visitActions}>
-                    <Pressable
-                      onPress={handleOpenEditTimeModal}
-                      style={({ pressed }) => [styles.visitActionBtn, { backgroundColor: c.primaryMuted }, pressed && { opacity: 0.7 }]}
-                    >
-                      <SymbolView name={{ ios: 'calendar.badge.clock', android: 'edit_calendar', web: 'edit_calendar' }} size={15} tintColor={c.primary} />
-                      <Text style={[styles.visitActionText, { color: c.primary }]}>Reschedule</Text>
-                    </Pressable>
                     <Pressable
                       onPress={() => setCopyModalVisible(true)}
                       style={({ pressed }) => [styles.visitActionBtn, { backgroundColor: c.primaryMuted }, pressed && { opacity: 0.7 }]}
                     >
                       <SymbolView name={{ ios: 'calendar.badge.plus', android: 'calendar_add_on', web: 'calendar_add_on' }} size={15} tintColor={c.primary} />
                       <Text style={[styles.visitActionText, { color: c.primary }]}>New visit</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={handleOpenEditTimeModal}
+                      style={({ pressed }) => [styles.visitActionBtn, { backgroundColor: c.primaryMuted }, pressed && { opacity: 0.7 }]}
+                    >
+                      <SymbolView name={{ ios: 'calendar.badge.clock', android: 'edit_calendar', web: 'edit_calendar' }} size={15} tintColor={c.primary} />
+                      <Text style={[styles.visitActionText, { color: c.primary }]}>Reschedule</Text>
                     </Pressable>
                   </View>
                 </View>
