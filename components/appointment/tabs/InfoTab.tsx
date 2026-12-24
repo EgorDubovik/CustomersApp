@@ -18,9 +18,13 @@ interface Props {
   token: string | null;
   isDark: boolean;
   onRefresh: () => Promise<void> | void;
+  /** Only for admins and dispatchers — without it there is no delete button */
+  onDelete?: () => void;
+  deleting?: boolean;
 }
 
-export default function InfoTab({ appointment, token, isDark, onRefresh }: Props) {
+export default function InfoTab({ appointment, token, isDark, onRefresh, onDelete, deleting }: Props) {
+  const c = isDark ? palette.dark : palette.light;
   return (
     <View style={{ gap: 12 }}>
       <Animated.View entering={FadeInDown.duration(350)}>
@@ -29,6 +33,25 @@ export default function InfoTab({ appointment, token, isDark, onRefresh }: Props
       <Animated.View entering={FadeInDown.duration(350).delay(80)}>
         <TechniciansCard appointment={appointment} token={token} isDark={isDark} onRefresh={onRefresh} />
       </Animated.View>
+      {onDelete && (
+        <Animated.View entering={FadeInDown.duration(350).delay(160)}>
+          <Pressable
+            onPress={onDelete}
+            disabled={deleting}
+            style={({ pressed }) => [
+              { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 48, borderRadius: 14, backgroundColor: c.dangerMuted },
+              (pressed || deleting) && { opacity: 0.7 },
+            ]}
+          >
+            {deleting ? (
+              <ActivityIndicator size="small" color={c.danger} />
+            ) : (
+              <SymbolView name={{ ios: 'trash', android: 'delete', web: 'delete' }} size={16} tintColor={c.danger} />
+            )}
+            <Text style={{ fontSize: 14, fontWeight: '700', color: c.danger }}>{deleting ? 'Deleting…' : 'Delete Appointment'}</Text>
+          </Pressable>
+        </Animated.View>
+      )}
     </View>
   );
 }

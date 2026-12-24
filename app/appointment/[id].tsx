@@ -84,7 +84,7 @@ export default function AppointmentDetailsScreen() {
   const { id } = useLocalSearchParams();
   const router = useRouter();
   const navigation = useNavigation();
-  const { token, user, companySettings, companyServices } = useAuth();
+  const { token, user, isStaff, companySettings, companyServices } = useAuth();
   const { showToast } = useToast();
   const colorScheme = useColorScheme();
   const { navigationMap } = useSettings();
@@ -103,6 +103,9 @@ export default function AppointmentDetailsScreen() {
   // Local Loading States
   const [statusLoading, setStatusLoading] = useState(false);
   const [timerLoading, setTimerLoading] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  // Our own delete echoes back over the socket — the "was deleted" alert is for everyone else
+  const deletingRef = useRef(false);
 
   // Modals Visibility
   const [copyModalVisible, setCopyModalVisible] = useState(false);
@@ -384,6 +387,44 @@ export default function AppointmentDetailsScreen() {
     return unsubscribe;
   }, [navigation, id, token]);
 
+  // Opened from a push there may be nothing to go back to
+  const leaveScreen = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)' as any));
+
+  const deleteAppointment = async () => {
+    if (deletingRef.current || !appointment || !token) return;
+    deletingRef.current = true;
+    setDeleting(true);
+    try {
+      const response = await fetch(`${API_URL}/appointments/${appointment.id}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}`, 'Accept': 'application/json' },
+      });
+      if (response.status === 403) throw new Error('You are not allowed to delete appointments.');
+      if (!response.ok) throw new Error('Failed to delete the appointment. Please try again.');
+      showToast({ message: 'Appointment deleted', type: 'success' });
+      leaveScreen();
+    } catch (err: any) {
+      console.error(err);
+      deletingRef.current = false;
+      setDeleting(false);
+      Alert.alert('Error', err.message || 'Failed to delete the appointment.');
+    }
+  };
+
+  const handleDeletePress = () => {
+    if (!appointment) return;
+    const who = appointment.job.customer?.name || 'Unknown Client';
+    const when = `${visitDateLabel(appointment.start)}, ${formatDate(appointment.start, 'h:mm A')}`;
+    Alert.alert(
+      'Delete appointment?',
+      `${who} · ${when}\n\nIt will be removed from the schedule and assigned technicians will be notified. This can't be undone.`,
+      [
+        { text: 'Keep', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: deleteAppointment },
+      ],
+    );
+  };
+
   // ─── Real-time updates ─────────────────────────────────────────────────────
   // The socket payload is the schedule-shaped appointment, not the details shape this
   // screen renders, so on a match we just silently refetch. Our own edits echo back too
@@ -393,8 +434,8 @@ export default function AppointmentDetailsScreen() {
   });
 
   useSocketEvent<{ appointmentId: number }>('appointment.deleted', (data) => {
-    if (data?.appointmentId !== Number(id)) return;
-    Alert.alert('Appointment removed', 'This appointment was deleted.', [{ text: 'OK', onPress: () => router.back() }]);
+    if (data?.appointmentId !== Number(id) || deletingRef.current) return;
+    Alert.alert('Appointment removed', 'This appointment was deleted.', [{ text: 'OK', onPress: leaveScreen }]);
   });
 
   // Anything that happened while the socket was down is lost — reload after a reconnect
@@ -1007,7 +1048,14 @@ export default function AppointmentDetailsScreen() {
               </View>
               <View style={{ width: pageWidth }} onLayout={(e) => onPageLayout('info', e.nativeEvent.layout.height)}>
                 <View style={styles.tabPage}>
-                  <InfoTab appointment={appointment} token={token} isDark={isDark} onRefresh={() => fetchDetails(true)} />
+                  <InfoTab
+                    appointment={appointment}
+                    token={token}
+                    isDark={isDark}
+                    onRefresh={() => fetchDetails(true)}
+                    onDelete={isStaff ? handleDeletePress : undefined}
+                    deleting={deleting}
+                  />
                 </View>
               </View>
             </ScrollView>
