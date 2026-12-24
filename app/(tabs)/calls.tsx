@@ -11,7 +11,7 @@ import { useRefreshControlKey } from '@/hooks/useRefreshControlKey';
 import CallsSettingsModal, { phoneKey } from '@/components/calls/CallsSettingsModal';
 import ConversationItem from '@/components/calls/ConversationItem';
 import DialerView, { FROM_NUMBER_KEY } from '@/components/calls/DialerView';
-import DropdownMenu from '@/components/calls/DropdownMenu';
+import FromNumberPicker from '@/components/calls/FromNumberPicker';
 import { KeypadIcon } from '@/components/calls/KeypadIcon';
 import * as storage from '@/utils/storage';
 import { outboundCallsSupported } from '@/utils/outboundCall';
@@ -51,8 +51,6 @@ export default function CallsScreen() {
 
   // ─── Inline Dialer mode (switches Conversations ↔ Dialer while keeping bottom tabs)
   const [isDialerMode, setIsDialerMode] = useState(false);
-  const [pickerAnchor, setPickerAnchor] = useState<{ top: number; left: number; width: number } | null>(null);
-  const fromBtnRef = useRef<View>(null);
   const [fromId, setFromId] = useState<number | null>(null);
   const callableNumbers = useMemo(() => companyPhones.filter((p) => !!p.provider && p.can_access), [companyPhones]);
   const fromNumber =
@@ -69,7 +67,6 @@ export default function CallsScreen() {
   useEffect(() => {
     const unsub = (navigation as any).addListener('tabPress', () => {
       if (navigation.isFocused()) {
-        setPickerAnchor(null);
         setIsDialerMode(false);
       }
     });
@@ -79,11 +76,6 @@ export default function CallsScreen() {
   const selectFrom = (id: number) => {
     setFromId(id);
     storage.setItem(FROM_NUMBER_KEY, String(id)).catch(() => {});
-  };
-
-  const openFromPicker = () => {
-    if (callableNumbers.length <= 1) return;
-    fromBtnRef.current?.measureInWindow((x, y, w, h) => setPickerAnchor({ top: y + h + 6, left: x, width: w }));
   };
 
   useEffect(() => {
@@ -260,139 +252,53 @@ export default function CallsScreen() {
       <View style={styles.searchWrap}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: isDialerMode ? 4 : 10, gap: 10 }}>
           {isDialerMode ? (
-            <View style={{ flex: 1, minWidth: 0 }}>
-              {callableNumbers.length === 0 ? (
-                <Text style={{ color: c.danger, fontWeight: '600', fontSize: 15 }}>No outbound numbers</Text>
-              ) : (() => {
-                const lineColor = fromNumber?.color || c.success;
-                return (
-                  <Pressable
-                    ref={fromBtnRef}
-                    onPress={openFromPicker}
-                    style={({ pressed }) => [
-                      {
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        width: '100%',
-                        gap: 10,
-                        paddingLeft: 10,
-                        paddingRight: 12,
-                        paddingVertical: 8,
-                        borderRadius: 14,
-                        backgroundColor: isDark ? `${lineColor}26` : `${lineColor}1A`,
-                      },
-                      pressed && callableNumbers.length > 1 && { opacity: 0.75 },
-                    ]}
-                  >
-                    <View style={{ width: 4, alignSelf: 'stretch', borderRadius: 2, backgroundColor: lineColor }} />
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text numberOfLines={1} style={{ color: c.text, fontSize: 16, fontWeight: '700' }}>
-                        {fromNumber?.description || formatPhoneNumber(fromNumber?.phone)}
-                      </Text>
-                      {fromNumber?.description ? (
-                        <Text numberOfLines={1} style={{ color: c.textSecondary, fontSize: 13, fontWeight: '500', marginTop: 1 }}>
-                          {formatPhoneNumber(fromNumber.phone)}
-                        </Text>
-                      ) : null}
-                    </View>
-                    {callableNumbers.length > 1 && (
-                      <SymbolView
-                        name={{ ios: pickerAnchor !== null ? 'chevron.up' : 'chevron.down', android: 'expand_more', web: 'expand_more' }}
-                        size={12}
-                        tintColor={lineColor}
-                      />
-                    )}
-                  </Pressable>
-                );
-              })()}
+            <View style={{ flex: 1, alignItems: 'center' }}>
+              <FromNumberPicker numbers={callableNumbers} selected={fromNumber} onSelect={selectFrom} />
             </View>
           ) : (
             <Text style={{ fontSize: 26, fontWeight: '800', color: c.text }}>Calls</Text>
           )}
 
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            {/* Звонок с номера компании. Вкладка Calls есть только у админов и диспетчеров,
-                так что техникам кнопка не видна; звонки из приложения пока только на iPhone. */}
-            {outboundCallsSupported && (
-              <Pressable
-                onPress={() => {
-                  setPickerAnchor(null);
-                  setIsDialerMode((prev) => !prev);
-                }}
-                hitSlop={8}
-                accessibilityLabel={isDialerMode ? 'Back to Conversations' : 'Keypad'}
-                style={({ pressed }) => [
-                  styles.headerIconBtn,
-                  { backgroundColor: isDialerMode ? c.primary : '#22C55E' },
-                  pressed && { opacity: 0.6 },
-                ]}
-              >
-                {isDialerMode ? (
-                  <SymbolView
-                    name={{ ios: 'bubble.left.and.bubble.right.fill', android: 'forum', web: 'forum' }}
-                    size={17}
-                    tintColor="#fff"
-                  />
-                ) : (
+          {!isDialerMode && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              {/* Звонок с номера компании. Вкладка Calls есть только у админов и диспетчеров,
+                  так что техникам кнопка не видна; звонки из приложения пока только на iPhone. */}
+              {outboundCallsSupported && (
+                <Pressable
+                  onPress={() => setIsDialerMode(true)}
+                  hitSlop={8}
+                  accessibilityLabel="Keypad"
+                  style={({ pressed }) => [styles.headerIconBtn, { backgroundColor: '#22C55E' }, pressed && { opacity: 0.6 }]}
+                >
                   <KeypadIcon size={18} color="#fff" />
+                </Pressable>
+              )}
+
+              {/* Mentions: comments where I was @mentioned or got a reply — badge = unread */}
+              <Pressable
+                onPress={() => router.push('/mentions' as any)}
+                hitSlop={8}
+                accessibilityLabel="Mentions"
+                style={({ pressed }) => [styles.headerIconBtn, { backgroundColor: mentionsUnread ? c.primaryMuted : c.card }, pressed && { opacity: 0.6 }]}
+              >
+                <SymbolView name={{ ios: 'at', android: 'alternate_email', web: 'alternate_email' }} size={19} tintColor={mentionsUnread ? c.primary : c.textMuted} />
+                {mentionsUnread > 0 && (
+                  <View style={[styles.headerIconBadge, { backgroundColor: c.danger }]}>
+                    <Text style={{ fontSize: 9, fontWeight: '800', color: '#fff' }}>{mentionsUnread > 99 ? '99+' : mentionsUnread}</Text>
+                  </View>
                 )}
               </Pressable>
-            )}
-
-            {!isDialerMode && (
-              <>
-                {/* Mentions: comments where I was @mentioned or got a reply — badge = unread */}
-                <Pressable
-                  onPress={() => router.push('/mentions' as any)}
-                  hitSlop={8}
-                  accessibilityLabel="Mentions"
-                  style={({ pressed }) => [styles.headerIconBtn, { backgroundColor: mentionsUnread ? c.primaryMuted : c.card }, pressed && { opacity: 0.6 }]}
-                >
-                  <SymbolView name={{ ios: 'at', android: 'alternate_email', web: 'alternate_email' }} size={19} tintColor={mentionsUnread ? c.primary : c.textMuted} />
-                  {mentionsUnread > 0 && (
-                    <View style={[styles.headerIconBadge, { backgroundColor: c.danger }]}>
-                      <Text style={{ fontSize: 9, fontWeight: '800', color: '#fff' }}>{mentionsUnread > 99 ? '99+' : mentionsUnread}</Text>
-                    </View>
-                  )}
-                </Pressable>
-                <Pressable onPress={() => setSettingsVisible(true)} hitSlop={8} style={({ pressed }) => [styles.headerIconBtn, { backgroundColor: hiddenPhones.size ? c.primaryMuted : c.card }, pressed && { opacity: 0.6 }]}>
-                  <SymbolView name={{ ios: 'line.3.horizontal.decrease.circle', android: 'filter_list', web: 'filter_list' }} size={20} tintColor={hiddenPhones.size ? c.primary : c.textMuted} />
-                  {hiddenPhones.size > 0 && (
-                    <View style={[styles.headerIconBadge, { backgroundColor: c.primary }]}>
-                      <Text style={{ fontSize: 9, fontWeight: '800', color: '#fff' }}>{hiddenPhones.size}</Text>
-                    </View>
-                  )}
-                </Pressable>
-              </>
-            )}
-          </View>
+              <Pressable onPress={() => setSettingsVisible(true)} hitSlop={8} style={({ pressed }) => [styles.headerIconBtn, { backgroundColor: hiddenPhones.size ? c.primaryMuted : c.card }, pressed && { opacity: 0.6 }]}>
+                <SymbolView name={{ ios: 'line.3.horizontal.decrease.circle', android: 'filter_list', web: 'filter_list' }} size={20} tintColor={hiddenPhones.size ? c.primary : c.textMuted} />
+                {hiddenPhones.size > 0 && (
+                  <View style={[styles.headerIconBadge, { backgroundColor: c.primary }]}>
+                    <Text style={{ fontSize: 9, fontWeight: '800', color: '#fff' }}>{hiddenPhones.size}</Text>
+                  </View>
+                )}
+              </Pressable>
+            </View>
+          )}
         </View>
-
-        {isDialerMode && pickerAnchor !== null && (
-          <DropdownMenu
-            top={pickerAnchor.top}
-            align="left"
-            offsetX={pickerAnchor.left}
-            width={pickerAnchor.width}
-            title="CALL FROM"
-            large
-            isDark={isDark}
-            onClose={() => setPickerAnchor(null)}
-            items={callableNumbers.map((p) => {
-              const lineColor = p.color || c.success;
-              const isSelected = p.id === fromNumber?.id;
-              return {
-                key: String(p.id),
-                label: p.description || formatPhoneNumber(p.phone),
-                sublabel: p.description ? formatPhoneNumber(p.phone) : undefined,
-                dot: lineColor,
-                checked: isSelected,
-                highlightBg: isSelected ? (isDark ? `${lineColor}22` : `${lineColor}14`) : undefined,
-                onPress: () => selectFrom(p.id),
-              };
-            })}
-          />
-        )}
 
         {!isDialerMode && (
           <View style={[styles.searchInputRow, { backgroundColor: c.card, borderColor: c.cardBorder }]}>
@@ -417,7 +323,7 @@ export default function CallsScreen() {
         )}
       </View>
 
-      {isDialerMode && <DialerView fromNumber={fromNumber} embedded />}
+      {isDialerMode && <DialerView fromNumber={fromNumber} embedded onOpenList={() => setIsDialerMode(false)} />}
 
       <View style={{ flex: 1, display: isDialerMode ? 'none' : 'flex' }}>
         {loading ? (

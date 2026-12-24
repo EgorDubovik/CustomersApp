@@ -18,8 +18,6 @@ export interface DropdownItem {
   chevron?: boolean;
   /** Show a checkmark — currently selected option */
   checked?: boolean;
-  /** Subtle tinted highlight background (e.g. selected company line) */
-  highlightBg?: string;
   onPress: () => void;
 }
 
@@ -109,7 +107,7 @@ export default function DropdownMenu({ top, align, offsetX = 12, title, items, i
               gap: 12,
               paddingHorizontal: 14,
               paddingVertical: item.sublabel ? 10 : 12,
-              backgroundColor: pressed ? c.inputBg : (item.highlightBg || 'transparent'),
+              backgroundColor: pressed ? c.inputBg : 'transparent',
               borderTopWidth: i === 0 && !title ? 0 : StyleSheet.hairlineWidth,
               borderTopColor: c.cardBorder,
             })}

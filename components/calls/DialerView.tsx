@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, FlatList, Keyboard, Pressable, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -29,6 +29,9 @@ const KEYPAD: { digit: string; letters: string }[] = [
   { digit: '#', letters: '' },
 ];
 
+/** Two buttons (backspace, clear) to the right of the number, and the same gap to its left. */
+const SIDE_WIDTH = 68;
+
 /** (954) 997-86 — номер форматируется по мере набора, как в веб-диалере. */
 function formatProgressive(input: string): string {
   const d = input.replace(/\D/g, '');
@@ -53,9 +56,11 @@ export interface DialerViewProps {
   fromNumber: CompanyPhone | null;
   /** When embedded inside the Calls tab, the bottom tab bar already handles the bottom safe area. */
   embedded?: boolean;
+  /** Leads back to the conversations list; without it there is no such link */
+  onOpenList?: () => void;
 }
 
-export default function DialerView({ fromNumber, embedded = false }: DialerViewProps) {
+export default function DialerView({ fromNumber, embedded = false, onOpenList }: DialerViewProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { token, user, companyEmployees } = useAuth();
@@ -123,12 +128,23 @@ export default function DialerView({ fromNumber, embedded = false }: DialerViewP
     }
   };
 
+  // The number field takes the focus but never asks for a keyboard, so nothing would hide
+  // the one opened by the search — it has to go before the switch.
+  const closeEmployees = () => {
+    Keyboard.dismiss();
+    setShowEmployees(false);
+  };
+
   const employees = useMemo(() => {
     const q = employeeSearch.trim().toLowerCase();
     return companyEmployees.filter((e) => e.id !== user?.id && e.active !== 0 && (!q || e.name.toLowerCase().startsWith(q)));
   }, [companyEmployees, employeeSearch, user?.id]);
 
-  const bottomPad = embedded ? 16 : insets.bottom + 20;
+  const keySize = embedded ? 72 : 76;
+  const keyStyle = { width: keySize, height: keySize, borderRadius: keySize / 2, alignItems: 'center', justifyContent: 'center' } as const;
+  const captionStyle = { fontSize: 11, fontWeight: '600', marginTop: 3 } as const;
+
+  const bottomPad = embedded ? (onOpenList ? 6 : 16) : insets.bottom + 20;
 
   return (
     <View style={{ flex: 1 }}>
@@ -148,14 +164,14 @@ export default function DialerView({ fromNumber, embedded = false }: DialerViewP
                 style={[styles.searchInput, { color: c.text }]}
               />
             </View>
-            <Pressable onPress={() => setShowEmployees(false)} hitSlop={8} style={({ pressed }) => [styles.headerIconBtn, { backgroundColor: c.card }, pressed && { opacity: 0.6 }]}>
+            <Pressable onPress={closeEmployees} hitSlop={8} style={({ pressed }) => [styles.headerIconBtn, { backgroundColor: c.card }, pressed && { opacity: 0.6 }]}>
               <SymbolView name={{ ios: 'circle.grid.3x3.fill', android: 'dialpad', web: 'dialpad' }} size={18} tintColor={c.textMuted} />
             </Pressable>
           </View>
         ) : (
           <View style={{ flexDirection: 'row', alignItems: 'center', width: '100%' }}>
-            {/* Пустое место слева той же ширины, что кнопка справа, — чтобы номер стоял ровно по центру */}
-            <View style={{ width: 36 }} />
+            {/* Пустое место слева той же ширины, что кнопки справа, — чтобы номер стоял ровно по центру */}
+            <View style={{ width: SIDE_WIDTH }} />
             <TextInput
               value={number ? formatProgressive(number) : ''}
               onChangeText={(text) => setNumber(normalizeTyped(text))}
@@ -167,20 +183,28 @@ export default function DialerView({ fromNumber, embedded = false }: DialerViewP
               spellCheck={false}
               textAlign="center"
               selectionColor={c.primary}
-              style={{ flex: 1, fontSize: !number ? 30 : number.length >= 10 ? 32 : 36, fontWeight: '300', color: c.text, paddingVertical: 8, paddingHorizontal: 0 }}
+              style={{ flex: 1, fontSize: !number ? 30 : number.length >= 10 ? 30 : 36, fontWeight: '300', color: c.text, paddingVertical: 8, paddingHorizontal: 0 }}
             />
             {number ? (
-              <Pressable onPress={() => setNumber('')} hitSlop={10} style={{ width: 36, alignItems: 'center' }}>
-                <SymbolView name={{ ios: 'xmark.circle.fill', android: 'cancel', web: 'cancel' }} size={22} tintColor={c.textFaint} />
-              </Pressable>
+              <View style={{ width: SIDE_WIDTH, flexDirection: 'row' }}>
+                <Pressable
+                  onPress={() => setNumber((prev) => prev.slice(0, -1))}
+                  onLongPress={() => setNumber('')}
+                  accessibilityLabel="Delete last digit"
+                  style={({ pressed }) => [{ flex: 1, height: 48, alignItems: 'center', justifyContent: 'center' }, pressed && { opacity: 0.5 }]}
+                >
+                  <SymbolView name={{ ios: 'delete.left.fill', android: 'backspace', web: 'backspace' }} size={22} tintColor={c.textMuted} />
+                </Pressable>
+                <Pressable
+                  onPress={() => setNumber('')}
+                  accessibilityLabel="Clear number"
+                  style={({ pressed }) => [{ flex: 1, height: 48, alignItems: 'center', justifyContent: 'center' }, pressed && { opacity: 0.5 }]}
+                >
+                  <SymbolView name={{ ios: 'xmark.circle.fill', android: 'cancel', web: 'cancel' }} size={22} tintColor={c.textFaint} />
+                </Pressable>
+              </View>
             ) : (
-              <Pressable
-                onPress={() => setShowEmployees(true)}
-                hitSlop={10}
-                style={({ pressed }) => [{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: c.card }, pressed && { opacity: 0.6 }]}
-              >
-                <SymbolView name={{ ios: 'person.2.fill', android: 'group', web: 'group' }} size={20} tintColor={c.textMuted} />
-              </Pressable>
+              <View style={{ width: SIDE_WIDTH }} />
             )}
           </View>
         )}
@@ -232,9 +256,7 @@ export default function DialerView({ fromNumber, embedded = false }: DialerViewP
               <View key={digit} style={{ width: '33.33%', alignItems: 'center' }}>
                 <Pressable
                   onPress={() => press(digit)}
-                  style={({ pressed }) => [
-                    { width: embedded ? 72 : 76, height: embedded ? 72 : 76, borderRadius: embedded ? 36 : 38, alignItems: 'center', justifyContent: 'center', backgroundColor: pressed ? c.inputBg : c.card },
-                  ]}
+                  style={({ pressed }) => [keyStyle, { backgroundColor: pressed ? c.inputBg : c.card }]}
                 >
                   <Text style={{ fontSize: embedded ? 28 : 30, fontWeight: '300', color: c.text, lineHeight: 32 }}>{digit}</Text>
                   <Text style={{ fontSize: 10, letterSpacing: 2, color: c.textMuted, height: 12 }}>{letters}</Text>
@@ -243,43 +265,64 @@ export default function DialerView({ fromNumber, embedded = false }: DialerViewP
             ))}
           </View>
 
-          {/* ─── SMS · Call · Backspace ─── */}
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 48, marginTop: embedded ? 16 : 22 }}>
-            <Pressable
-              onPress={openSms}
-              disabled={!canOpenSms}
-              style={({ pressed }) => [
-                { width: 58, height: 58, borderRadius: 29, alignItems: 'center', justifyContent: 'center', backgroundColor: c.card, opacity: canOpenSms ? 1 : 0.4 },
-                pressed && { opacity: 0.6 },
-              ]}
-            >
-              {openingSms ? (
-                <ActivityIndicator color={c.text} />
-              ) : (
-                <SymbolView name={{ ios: 'message.fill', android: 'sms', web: 'sms' }} size={22} tintColor={c.text} />
-              )}
-            </Pressable>
+          {/* ─── SMS · Call · Team: the keypad's columns, so each sits right under its digits ─── */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 30, marginTop: embedded ? 16 : 22 }}>
+            <View style={{ width: '33.33%', alignItems: 'center' }}>
+              <Pressable
+                onPress={openSms}
+                disabled={!canOpenSms}
+                style={({ pressed }) => [keyStyle, { backgroundColor: pressed ? c.inputBg : c.card, opacity: canOpenSms ? 1 : 0.4 }]}
+              >
+                {openingSms ? (
+                  <ActivityIndicator color={c.text} />
+                ) : (
+                  <>
+                    <SymbolView name={{ ios: 'message.fill', android: 'sms', web: 'sms' }} size={22} tintColor={c.text} />
+                    <Text style={[captionStyle, { color: c.textMuted }]}>SMS</Text>
+                  </>
+                )}
+              </Pressable>
+            </View>
 
-            <Pressable
-              onPress={() => call(number)}
-              disabled={!canCall}
-              style={({ pressed }) => [
-                { width: embedded ? 72 : 76, height: embedded ? 72 : 76, borderRadius: embedded ? 36 : 38, alignItems: 'center', justifyContent: 'center', backgroundColor: '#22C55E', opacity: canCall ? 1 : 0.4 },
-                pressed && { transform: [{ scale: 0.95 }] },
-              ]}
-            >
-              {calling ? <ActivityIndicator color="#fff" /> : <SymbolView name={{ ios: 'phone.fill', android: 'call', web: 'call' }} size={28} tintColor="#fff" />}
-            </Pressable>
+            <View style={{ width: '33.33%', alignItems: 'center' }}>
+              <Pressable
+                onPress={() => call(number)}
+                disabled={!canCall}
+                style={({ pressed }) => [
+                  keyStyle,
+                  { backgroundColor: '#22C55E', opacity: canCall ? 1 : 0.4 },
+                  pressed && { transform: [{ scale: 0.95 }] },
+                ]}
+              >
+                {calling ? <ActivityIndicator color="#fff" /> : <SymbolView name={{ ios: 'phone.fill', android: 'call', web: 'call' }} size={28} tintColor="#fff" />}
+              </Pressable>
+            </View>
 
-            {/* Ширина как у SMS — чтобы кнопка звонка оставалась по центру */}
-            <View style={{ width: 58, height: 58, alignItems: 'center', justifyContent: 'center' }}>
-              {number ? (
-                <Pressable onPress={() => setNumber((prev) => prev.slice(0, -1))} onLongPress={() => setNumber('')} hitSlop={10}>
-                  <SymbolView name={{ ios: 'delete.left.fill', android: 'backspace', web: 'backspace' }} size={26} tintColor={c.textMuted} />
-                </Pressable>
-              ) : null}
+            <View style={{ width: '33.33%', alignItems: 'center' }}>
+              <Pressable
+                onPress={() => setShowEmployees(true)}
+                accessibilityLabel="Call a colleague"
+                style={({ pressed }) => [keyStyle, { backgroundColor: pressed ? c.inputBg : c.card }]}
+              >
+                <SymbolView name={{ ios: 'person.2.fill', android: 'group', web: 'group' }} size={22} tintColor={c.text} />
+                <Text style={[captionStyle, { color: c.textMuted }]}>Team</Text>
+              </Pressable>
             </View>
           </View>
+
+          {/* Navigation, not dialling — so plain text apart from the keys */}
+          {onOpenList && (
+            <Pressable
+              onPress={onOpenList}
+              style={({ pressed }) => [
+                { flexDirection: 'row', alignItems: 'center', alignSelf: 'center', gap: 6, marginTop: 14, paddingHorizontal: 16, paddingVertical: 10 },
+                pressed && { opacity: 0.5 },
+              ]}
+            >
+              <SymbolView name={{ ios: 'chevron.left', android: 'chevron_left', web: 'chevron_left' }} size={14} tintColor={c.textMuted} />
+              <Text style={{ fontSize: 14, fontWeight: '600', color: c.textMuted }}>Back to conversations</Text>
+            </Pressable>
+          )}
         </View>
       )}
     </View>
