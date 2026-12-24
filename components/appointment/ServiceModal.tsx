@@ -25,7 +25,8 @@ import Animated, {
 import { KeyboardAvoidingView } from 'react-native';
 import { API_URL } from '@/constants/Config';
 import { CompanyService } from '@/context/AuthContext';
-import * as storage from '@/utils/storage';
+import { useFocusOnOpen } from '@/hooks/useFocusOnOpen';
+import { getLastTaxable, rememberTaxable } from '@/utils/lastTaxable';
 import { IAppointmentDetails, IService } from './types';
 import { palette, styles } from './styles';
 
@@ -68,27 +69,16 @@ export default function ServiceModal({
   const [serviceTaxable, setServiceTaxable] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [serviceFormLoading, setServiceFormLoading] = useState(false);
-  const [defaultTaxable, setDefaultTaxable] = useState(true);
 
   // AI Description Generator states
   const [aiStatus, setAiStatus] = useState<'none' | 'loading' | 'success' | 'error'>('none');
   const [aiDots, setAiDots] = useState('.');
   const aiAnim = useSharedValue(0);
 
-  // Load last taxable setting
-  useEffect(() => {
-    const loadDefaultTaxable = async () => {
-      try {
-        const val = await storage.getItem('last_taxable_setting');
-        if (val !== null) {
-          setDefaultTaxable(val === 'true');
-        }
-      } catch (e) {
-        console.error('Failed to load default taxable setting', e);
-      }
-    };
-    loadDefaultTaxable();
-  }, []);
+  // A new service starts from its title: focus opens the keyboard and the saved services
+  const titleInputRef = useFocusOnOpen(visible && !editingService);
+  // An existing one is mostly opened to change the price: it comes selected, so typing replaces it
+  const priceInputRef = useFocusOnOpen(visible && !!editingService, servicePrice);
 
   // Initialize fields on open/edit change
   useEffect(() => {
@@ -102,12 +92,12 @@ export default function ServiceModal({
         setServiceTitle('');
         setServicePrice('');
         setServiceDescription('');
-        setServiceTaxable(defaultTaxable);
+        setServiceTaxable(getLastTaxable());
       }
       setShowSuggestions(false);
       setAiStatus('none');
     }
-  }, [visible, editingService, defaultTaxable]);
+  }, [visible, editingService]);
 
   // AI Glow Animation
   useEffect(() => {
@@ -172,16 +162,9 @@ export default function ServiceModal({
     })
   ).current;
 
-  const handleToggleTaxable = async (value: boolean) => {
+  const handleToggleTaxable = (value: boolean) => {
     setServiceTaxable(value);
-    if (!editingService) {
-      setDefaultTaxable(value);
-      try {
-        await storage.setItem('last_taxable_setting', value.toString());
-      } catch (e) {
-        console.error('Failed to save taxable setting', e);
-      }
-    }
+    if (!editingService) rememberTaxable(value);
   };
 
   const handleAI = async () => {
@@ -360,7 +343,7 @@ export default function ServiceModal({
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="padding"
         style={{ flex: 1 }}
       >
         <Pressable style={styles.modalOverlay} onPress={onClose}>
@@ -399,6 +382,7 @@ export default function ServiceModal({
               <View style={{ zIndex: 10 }}>
                 <Text style={[styles.formLabel, { color: c.textMuted }]}>Service Title</Text>
                 <TextInput
+                  ref={titleInputRef}
                   style={[styles.formInput, { backgroundColor: c.inputBg, color: c.text, borderColor: c.cardBorder }]}
                   placeholder="Enter service title..."
                   placeholderTextColor={c.textMuted}
@@ -417,7 +401,8 @@ export default function ServiceModal({
                   );
                   if (filtered.length === 0) return null;
                   return (
-                    <View style={[styles.suggestionsContainer, { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', borderColor: c.cardBorder }]}>
+                    // In the flow, not floating: Android gives no swipes to a list that overflows its parent
+                    <View style={[styles.suggestionsContainer, { position: 'relative', top: 0, marginTop: 4, backgroundColor: isDark ? '#1E293B' : '#FFFFFF', borderColor: c.cardBorder }]}>
                       <ScrollView style={{ maxHeight: 150 }} nestedScrollEnabled={true} keyboardShouldPersistTaps="handled">
                         {filtered.map((item) => (
                           <Pressable
@@ -443,6 +428,7 @@ export default function ServiceModal({
               <View>
                 <Text style={[styles.formLabel, { color: c.textMuted }]}>Price ($)</Text>
                 <TextInput
+                  ref={priceInputRef}
                   style={[styles.formInput, { backgroundColor: c.inputBg, color: c.text, borderColor: c.cardBorder }]}
                   placeholder="0.00"
                   placeholderTextColor={c.textMuted}

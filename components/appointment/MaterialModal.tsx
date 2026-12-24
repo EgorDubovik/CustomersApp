@@ -3,6 +3,8 @@ import { ActivityIndicator, Alert, KeyboardAvoidingView, Modal, Platform, Pressa
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 import { API_URL } from '@/constants/Config';
+import { useFocusOnOpen } from '@/hooks/useFocusOnOpen';
+import { getLastTaxable, rememberTaxable } from '@/utils/lastTaxable';
 import { palette, styles } from './styles';
 import { IMaterial } from './types';
 
@@ -34,14 +36,20 @@ export default function MaterialModal({ visible, onClose, jobId, material, token
   const [taxable, setTaxable] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const titleInputRef = useFocusOnOpen(visible && !material);
 
   useEffect(() => {
     if (!visible) return;
     setTitle(material?.title ?? '');
     setQuantity(material ? String(material.quantity) : '');
     setPrice(material ? Number(material.price) || 0 : 0);
-    setTaxable(!!material?.is_taxble);
+    setTaxable(material ? !!material.is_taxble : getLastTaxable());
   }, [visible, material]);
+
+  const toggleTaxable = (value: boolean) => {
+    setTaxable(value);
+    if (!material) rememberTaxable(value);
+  };
 
   const canSave = title.trim().length > 0;
   const qty = parseInt(quantity, 10) || 1;
@@ -111,7 +119,7 @@ export default function MaterialModal({ visible, onClose, jobId, material, token
             <View style={{ gap: 14 }}>
               <View style={{ gap: 6 }}>
                 <Text style={[styles.formLabel, { color: c.textMuted }]}>Title</Text>
-                <TextInput value={title} onChangeText={setTitle} placeholder="e.g. Copper pipe 3/4" placeholderTextColor={c.textMuted} autoFocus={!material} style={inputStyle} />
+                <TextInput ref={titleInputRef} value={title} onChangeText={setTitle} placeholder="e.g. Copper pipe 3/4" placeholderTextColor={c.textMuted} style={inputStyle} />
               </View>
               <View style={{ flexDirection: 'row', gap: 12 }}>
                 <View style={{ flex: 1, gap: 6 }}>
@@ -125,7 +133,7 @@ export default function MaterialModal({ visible, onClose, jobId, material, token
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                 <Text style={{ fontSize: 14, fontWeight: '600', color: c.text }}>Taxable</Text>
-                <Switch value={taxable} onValueChange={setTaxable} trackColor={{ true: c.primary, false: undefined }} />
+                <Switch value={taxable} onValueChange={toggleTaxable} trackColor={{ true: c.primary, false: undefined }} />
               </View>
               {price > 0 && (
                 <Text style={{ fontSize: 13, color: c.textMuted, textAlign: 'right' }}>

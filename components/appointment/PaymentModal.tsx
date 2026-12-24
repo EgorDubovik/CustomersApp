@@ -5,13 +5,13 @@ import {
   Text,
   Pressable,
   ActivityIndicator,
-  Platform,
   TextInput,
   ScrollView,
   KeyboardAvoidingView,
   GestureResponderEvent,
   Alert,
   Image,
+  StyleSheet,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
@@ -230,12 +230,13 @@ export default function PaymentModal({
       onRequestClose={onClose}
     >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="padding"
         style={{ flex: 1 }}
       >
-        <Pressable style={styles.modalOverlay} onPress={onClose}>
-          <Pressable
-            onPress={(e) => e.stopPropagation()}
+        <View style={styles.modalOverlay}>
+          {/* Backdrop sits beside the card, not around it: a Pressable parent takes the touch and the ScrollView stops scrolling */}
+          <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
+          <View
             style={[
               styles.modalCard,
               { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', maxHeight: '90%', width: '100%', paddingBottom: Math.max(insets.bottom, 24) },
@@ -261,8 +262,8 @@ export default function PaymentModal({
             </View>
 
             <ScrollView
+              style={{ flexShrink: 1 }}
               contentContainerStyle={{ paddingBottom: 16 }}
-              showsVerticalScrollIndicator={false}
               scrollEnabled={payScrollEnabled}
               keyboardShouldPersistTaps="handled"
             >
@@ -525,8 +526,8 @@ export default function PaymentModal({
                 )}
               </Pressable>
             </View>
-          </Pressable>
-        </Pressable>
+          </View>
+        </View>
       </KeyboardAvoidingView>
     </Modal>
   );

@@ -464,7 +464,7 @@ export default function EditCustomerScreen() {
         onRequestClose={() => setAddressModalVisible(false)}
       >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          behavior="padding"
           style={{ flex: 1 }}
         >
           <Pressable style={styles.modalOverlay} onPress={() => setAddressModalVisible(false)}>
