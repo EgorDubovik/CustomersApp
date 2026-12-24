@@ -2,7 +2,7 @@
   "expo": {
     "name": "ApexFlow",
     "slug": "apexflow",
-    "version": "1.11.0",
+    "version": "1.12.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "apexflow",
@@ -14,11 +14,11 @@
         "ITSAppUsesNonExemptEncryption": false
       },
       "appleTeamId": "UKHPRW32L4",
-      "buildNumber": "19"
+      "buildNumber": "20"
     },
     "android": {
       "package": "com.childofbelarus.apexflow",
-      "versionCode": 3,
+      "versionCode": 4,
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
