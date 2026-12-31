@@ -22,7 +22,12 @@ import { callsPalette, callsStyles } from '@/components/calls/styles';
 import AppointmentsScheduler from '@/components/scheduler/AppointmentsScheduler';
 import ScheduleMapView from '@/components/scheduler/ScheduleMapView';
 import AppointmentListItem from '@/components/scheduler/components/AppointmentListItem';
-import { ViewType } from '@/components/scheduler/types';
+import DefaultTile from '@/components/scheduler/components/DefaultTile';
+import TimeOffTile from '@/components/scheduler/components/TimeOffTile';
+import TimeOffListItem from '@/components/scheduler/components/TimeOffListItem';
+import TimeOffModal from '@/components/scheduler/components/TimeOffModal';
+import { CalendarEvent, ViewType } from '@/components/scheduler/types';
+import { ITimeOff } from '@/components/scheduler/utils/timeOffPresets';
 import {
   getWeekRangeAround,
   getWeeksBounds,
@@ -77,11 +82,15 @@ interface IAppointment {
 }
 
 /** Склеивает списки по id: аппоинтмент на стыке недель приходит в обоих запросах */
-const mergeById = (prev: IAppointment[], incoming: IAppointment[]) => {
+const mergeById = <T extends { id: number | string }>(prev: T[], incoming: T[]) => {
   const map = new Map(prev.map((a) => [a.id, a] as const));
   incoming.forEach((a) => map.set(a.id, a));
   return Array.from(map.values());
 };
+
+type ScheduleEventData =
+  | { kind: 'appointment'; appointment: IAppointment }
+  | { kind: 'time_off'; timeOff: ITimeOff };
 
 // ─── Color Helper Utilities ──────────────────────────────────────────────────
 
@@ -165,7 +174,7 @@ const ROLE_ADMIN = 1;
 const ROLE_DISPATCHER = 3;
 
 export default function TabOneScreen() {
-  const { token, user } = useAuth();
+  const { token, user, companyEmployees } = useAuth();
   const { reconnectCount } = useSocket();
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -241,11 +250,33 @@ export default function TabOneScreen() {
 
   const [initialDate] = useState(() => new Date());
   const [appointments, setAppointments] = useState<IAppointment[]>([]);
+  const [timeOffs, setTimeOffs] = useState<ITimeOff[]>([]);
+  const [timeOffModalVisible, setTimeOffModalVisible] = useState(false);
+  const [editingTimeOff, setEditingTimeOff] = useState<ITimeOff | null>(null);
+  const [slotRange, setSlotRange] = useState<{ start: Date; end: Date } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   // Ошибка догрузки недели, когда что-то уже показано: не валим экран, а даём повторить
   const [loadMoreFailed, setLoadMoreFailed] = useState(false);
   const [retryTick, setRetryTick] = useState(0);
+
+  const openCreateTimeOff = useCallback((range?: { start: Date; end: Date }) => {
+    setEditingTimeOff(null);
+    setSlotRange(range ?? null);
+    setTimeOffModalVisible(true);
+  }, []);
+
+  const openEditTimeOff = useCallback((timeOff: ITimeOff) => {
+    setSlotRange(null);
+    setEditingTimeOff(timeOff);
+    setTimeOffModalVisible(true);
+  }, []);
+
+  const closeTimeOffModal = useCallback(() => {
+    setTimeOffModalVisible(false);
+    setEditingTimeOff(null);
+    setSlotRange(null);
+  }, []);
 
   // ─── Недельная подгрузка (как на вебе) ─────────────────────────────────────
   // Что сейчас смотрят: шедулер сообщает дату и вид через onRangeChange.
@@ -253,20 +284,26 @@ export default function TabOneScreen() {
   const [loadedWeeks, setLoadedWeeks] = useState<string[]>([]);
   const fetchingWeeksRef = useRef<Set<string>>(new Set());
 
-  const loadWeeks = async (weekKeys: string[]): Promise<IAppointment[]> => {
+  const loadWeeks = async (weekKeys: string[]): Promise<{ appointments: IAppointment[]; timeOffs: ITimeOff[] }> => {
     const { start, end } = getWeeksBounds(weekKeys);
     const params = `startDate=${encodeURIComponent(start.toISOString())}&endDate=${encodeURIComponent(end.toISOString())}`;
-    const response = await fetch(`${API_URL}/appointments?${params}`, {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Accept': 'application/json',
-      },
-    });
-    if (!response.ok) {
-      throw new Error(`Server returned status code ${response.status}`);
+    const headers = {
+      'Authorization': `Bearer ${token}`,
+      'Accept': 'application/json',
+    };
+    const [aptResponse, timeOffResponse] = await Promise.all([
+      fetch(`${API_URL}/appointments?${params}`, { headers }),
+      fetch(`${API_URL}/time-offs?${params}`, { headers }).catch(() => null),
+    ]);
+    if (!aptResponse.ok) {
+      throw new Error(`Server returned status code ${aptResponse.status}`);
     }
-    const data = await response.json();
-    return data.appointments || [];
+    const aptData = await aptResponse.json();
+    const timeOffData = timeOffResponse?.ok ? await timeOffResponse.json().catch(() => ({ timeOffs: [] })) : { timeOffs: [] };
+    return {
+      appointments: aptData.appointments || [],
+      timeOffs: timeOffData.timeOffs || [],
+    };
   };
 
   const describeError = (err: any) =>
@@ -292,9 +329,10 @@ export default function TabOneScreen() {
     Promise.all(
       groupConsecutiveWeeks(weeksToLoad).map(async (weekKeys) => {
         try {
-          return { weekKeys, appointments: await loadWeeks(weekKeys), error: null };
+          const loaded = await loadWeeks(weekKeys);
+          return { weekKeys, appointments: loaded.appointments, timeOffs: loaded.timeOffs, error: null };
         } catch (err) {
-          return { weekKeys, appointments: [] as IAppointment[], error: err };
+          return { weekKeys, appointments: [] as IAppointment[], timeOffs: [] as ITimeOff[], error: err };
         } finally {
           weekKeys.forEach((key) => fetchingWeeksRef.current.delete(key));
         }
@@ -305,6 +343,7 @@ export default function TabOneScreen() {
 
       if (ok.length > 0) {
         setAppointments((prev) => mergeById(prev, ok.flatMap((r) => r.appointments)));
+        setTimeOffs((prev) => mergeById(prev, ok.flatMap((r) => r.timeOffs)));
         setLoadedWeeks((prev) => [...prev, ...ok.flatMap((r) => r.weekKeys)]);
         setError('');
       }
@@ -336,12 +375,13 @@ export default function TabOneScreen() {
       const groups = groupConsecutiveWeeks(loadedWeeks);
       const results = await Promise.all(groups.map((weekKeys) => loadWeeks(weekKeys)));
       const ranges = groups.map(getWeeksBounds);
-      const inRefreshed = (a: IAppointment) => {
-        const s = new Date(a.start).getTime();
-        const e = new Date(a.end).getTime();
+      const inRefreshed = (a: { start: string | Date; end: string | Date }) => {
+        const s = parseLocalDateTime(a.start).getTime();
+        const e = parseLocalDateTime(a.end).getTime();
         return ranges.some((r) => e >= r.start.getTime() && s <= r.end.getTime());
       };
-      setAppointments((prev) => mergeById(prev.filter((a) => !inRefreshed(a)), results.flat()));
+      setAppointments((prev) => mergeById(prev.filter((a) => !inRefreshed(a)), results.flatMap((r) => r.appointments)));
+      setTimeOffs((prev) => mergeById(prev.filter((t) => !inRefreshed(t)), results.flatMap((r) => r.timeOffs)));
       setLoadMoreFailed(false);
       setError('');
     } catch (err: any) {
@@ -387,11 +427,51 @@ export default function TabOneScreen() {
     );
   }, []);
 
+  const renderTile = useCallback(
+    (payload: ScheduleEventData, event: CalendarEvent<ScheduleEventData>) => {
+      if (payload.kind === 'time_off') {
+        return (
+          <TimeOffTile
+            timeOff={payload.timeOff}
+            start={event.start as Date}
+            end={event.end as Date}
+            onClick={() => openEditTimeOff(payload.timeOff)}
+          />
+        );
+      }
+      const apt = payload.appointment;
+      return (
+        <DefaultTile
+          start={event.start as Date}
+          end={event.end as Date}
+          title={event.title}
+          color={event.color || '#4361ee'}
+          status={apt.status}
+          paymentPending={apt.paymentPending}
+          onClick={() => router.push(`/appointment/${apt.id}` as any)}
+        />
+      );
+    },
+    [router, openEditTimeOff]
+  );
+
   const renderListItem = useCallback(
-    (event: any) => (
-      <AppointmentListItem event={event} onPress={() => router.push(`/appointment/${event.id}` as any)} />
-    ),
-    [router]
+    (event: CalendarEvent<ScheduleEventData>) => {
+      if (event.data?.kind === 'time_off') {
+        return <TimeOffListItem timeOff={event.data.timeOff} onPress={() => openEditTimeOff(event.data!.kind === 'time_off' ? event.data!.timeOff : (null as any))} />;
+      }
+      if (event.data?.kind === 'appointment') {
+        const apt = event.data.appointment;
+        return (
+          <AppointmentListItem
+            event={{ ...event, data: apt }}
+            onPress={() => router.push(`/appointment/${apt.id}` as any)}
+          />
+        );
+      }
+      return null;
+    },
+    [router, openEditTimeOff]
   );
 
   // ─── Real-time updates ─────────────────────────────────────────────────────
@@ -420,19 +500,49 @@ export default function TabOneScreen() {
     setAppointments((prev) => prev.filter((a) => a.id !== appointmentId));
   });
 
-  const mappedEvents = useMemo(
-    () =>
-      appointments.map((app) => ({
-        id: app.id,
-        start: app.start,
-        end: app.end,
-        title: app.customer?.name || 'Unknown Client',
-        color: getAppointmentColor(app),
-        opacity: 0.8,
-        data: app,
-      })),
-    [appointments]
-  );
+  useSocketEvent<ITimeOff>('timeoff.updated', (incoming) => {
+    if (!incoming?.id) return;
+    if (!isStaff && Number(incoming.tech_id) !== Number(user?.id)) {
+      setTimeOffs((prev) => prev.filter((t) => t.id !== incoming.id));
+      return;
+    }
+    setTimeOffs((prev) => mergeById(prev, [incoming]));
+  });
+
+  useSocketEvent<{ id: number }>('timeoff.deleted', ({ id }) => {
+    if (!id) return;
+    setTimeOffs((prev) => prev.filter((t) => t.id !== Number(id)));
+  });
+
+  const mappedEvents = useMemo<CalendarEvent<ScheduleEventData>[]>(() => {
+    const aptEvents: CalendarEvent<ScheduleEventData>[] = appointments.map((app) => ({
+      id: `apt-${app.id}`,
+      start: app.start,
+      end: app.end,
+      title: app.customer?.name || 'Unknown Client',
+      color: getAppointmentColor(app),
+      opacity: 0.8,
+      kind: 'event',
+      data: { kind: 'appointment', appointment: app },
+    }));
+
+    const timeOffEvents: CalendarEvent<ScheduleEventData>[] = timeOffs.map((to) => {
+      const emp = to.tech ?? companyEmployees?.find((e) => Number(e.id) === Number(to.tech_id));
+      const enriched: ITimeOff = emp ? { ...to, tech: { id: Number(emp.id), name: emp.name, color: emp.color } } : to;
+      return {
+        id: `timeoff-${to.id}`,
+        start: to.start,
+        end: to.end,
+        title: `${enriched.tech?.name || 'Tech'} · Time Off`,
+        color: enriched.tech?.color || '#64748b',
+        opacity: 0.9,
+        kind: 'block',
+        data: { kind: 'time_off', timeOff: enriched },
+      };
+    });
+
+    return [...aptEvents, ...timeOffEvents];
+  }, [appointments, timeOffs, companyEmployees]);
 
   const loading = loadedWeeks.length === 0 && !error;
   // Render Loading spinner
@@ -477,6 +587,30 @@ export default function TabOneScreen() {
           {isMapMode ? 'Map' : 'Schedule'}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {!isMapMode && (
+            <Pressable
+              onPress={() => openCreateTimeOff()}
+              hitSlop={6}
+              accessibilityLabel="Block Time Off"
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                height: 36,
+                paddingHorizontal: 10,
+                borderRadius: 10,
+                backgroundColor: c.primary,
+                opacity: pressed ? 0.75 : 1,
+              })}
+            >
+              <SymbolView
+                name={{ ios: 'nosign', android: 'block', web: 'block' }}
+                size={15}
+                tintColor="#ffffff"
+              />
+              <Text style={{ fontSize: 13, fontWeight: '700', color: '#ffffff' }}>Time Off</Text>
+            </Pressable>
+          )}
           <Pressable
             onPress={() => setMapMode(!isMapMode)}
             hitSlop={6}
@@ -542,9 +676,15 @@ export default function TabOneScreen() {
           onRefresh={() => refreshLoadedWeeks(true)}
           onRangeChange={onRangeChange}
           onClickHandler={(event) => {
-            router.push(`/appointment/${event.id}` as any);
+            if (event.data?.kind === 'appointment') {
+              router.push(`/appointment/${event.data.appointment.id}` as any);
+            } else if (event.data?.kind === 'time_off') {
+              openEditTimeOff(event.data.timeOff);
+            }
           }}
+          onSlotClick={(start, end) => openCreateTimeOff({ start, end })}
           filterEvent={list.filterEvent}
+          renderTile={renderTile}
           renderListItem={renderListItem}
           listLoading={list.loading}
           listReached={list.reached}
@@ -565,6 +705,16 @@ export default function TabOneScreen() {
           onOpenAppointment={(id) => router.push(`/appointment/${id}` as any)}
         />
       )}
+
+      <TimeOffModal
+        visible={timeOffModalVisible}
+        onClose={closeTimeOffModal}
+        editingTimeOff={editingTimeOff}
+        initialRange={slotRange}
+        defaultDate={viewState.date}
+        onSaved={(savedList) => setTimeOffs((prev) => mergeById(prev, savedList))}
+        onDeleted={(id) => setTimeOffs((prev) => prev.filter((t) => t.id !== id))}
+      />
 
       <Modal
         animationType="slide"

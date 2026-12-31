@@ -38,6 +38,7 @@ export default function Grids<T extends any>({
 	timesArray,
 	blockHeight,
 	onAppointmentClick,
+	onSlotClick,
 	renderTile,
 	startTime,
 	endTime,
@@ -96,12 +97,30 @@ export default function Grids<T extends any>({
 						]}
 					>
 						{/* Grid Row Lines */}
-						{timesArray.map((_, timeIndex) => (
-							<View
-								key={timeIndex}
-								style={[styles.gridRowLine, { height: blockHeight }, themeStyles.borderTop]}
-							/>
-						))}
+						{timesArray.map((_, timeIndex) =>
+							onSlotClick ? (
+								<Pressable
+									key={timeIndex}
+									onPress={() => {
+										const slotStart = new Date(day.date);
+										slotStart.setHours(startTime.getHours() + timeIndex, startTime.getMinutes(), 0, 0);
+										const slotEnd = new Date(slotStart.getTime() + 60 * 60_000);
+										onSlotClick(slotStart, slotEnd);
+									}}
+									style={({ pressed }) => [
+										styles.gridRowLine,
+										{ height: blockHeight },
+										themeStyles.borderTop,
+										pressed && { backgroundColor: isDark ? 'rgba(129, 140, 248, 0.12)' : 'rgba(99, 102, 241, 0.08)' },
+									]}
+								/>
+							) : (
+								<View
+									key={timeIndex}
+									style={[styles.gridRowLine, { height: blockHeight }, themeStyles.borderTop]}
+								/>
+							)
+						)}
 
 						{/* Appointments Layer */}
 						<View style={StyleSheet.absoluteFill} pointerEvents="box-none">
