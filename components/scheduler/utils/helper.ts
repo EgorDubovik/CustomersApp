@@ -97,12 +97,21 @@ export const getDaysArray = (selectedDay: Date, viewType: string): { title: stri
 
 // ─── Event Normalization ──────────────────────────────────────────────────────
 
+const parseEventDate = (value: string | Date): Date => {
+	if (value instanceof Date) return value;
+	const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(value);
+	if (match && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(value)) {
+		return new Date(+match[1], +match[2] - 1, +match[3], +match[4], +match[5], +(match[6] ?? 0));
+	}
+	return new Date(value);
+};
+
 /**
  * Ensures event.start <= event.end and converts string dates to Date objects.
  */
 const normalizeEventTimes = <T>(event: CalendarEvent<T>): CalendarEvent<T> => {
-	const start = typeof event.start === 'string' ? new Date(event.start) : event.start;
-	const end = typeof event.end === 'string' ? new Date(event.end) : event.end;
+	const start = parseEventDate(event.start);
+	const end = parseEventDate(event.end);
 
 	// Swap if start is after end
 	if (start.getTime() > end.getTime()) {

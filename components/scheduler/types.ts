@@ -13,6 +13,7 @@ export interface CalendarEvent<T = any> {
 	title?: string;
 	color?: string;
 	opacity?: number;
+	kind?: 'event' | 'block';
 	onClick?: () => void;
 	data?: T;
 }
@@ -44,6 +45,7 @@ export interface AppointmentsSchedulerProps<T = any> {
 	showTooltip?: boolean;
 	// Callbacks
 	onClickHandler?: (event: CalendarEvent<T>) => void;
+	onSlotClick?: (start: Date, end: Date) => void;
 	onCurrentDateChange?: (date: Date) => void;
 	onViewTypeChange?: (viewType: ViewType) => void;
 	onRangeChange?: (selectedDate: Date, startDate: Date, endDate: Date, viewType: ViewType) => void;
@@ -99,6 +101,7 @@ export interface GridsProps<T = any> {
 	timesArray: string[];
 	blockHeight: number;
 	onAppointmentClick?: (event: CalendarEvent<T>) => void;
+	onSlotClick?: (start: Date, end: Date) => void;
 	defaultAppointmentOpacity: number;
 	defaultAppointmentBgColor: string;
 	renderTile?: (data: T, event: CalendarEvent<T>) => React.ReactNode;

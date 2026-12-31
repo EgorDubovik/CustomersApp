@@ -32,6 +32,7 @@ export default function AppointmentsScheduler<T extends any>(props: Appointments
 		defaultAppointmentBgColor = '#3b82f6',
 		currentDate = new Date(),
 		onClickHandler,
+		onSlotClick,
 		onCurrentDateChange,
 		onRangeChange,
 		renderTile,
@@ -362,6 +363,7 @@ export default function AppointmentsScheduler<T extends any>(props: Appointments
 											timesArray={timesArray}
 											blockHeight={blockHeight}
 											onAppointmentClick={onClickHandler}
+											onSlotClick={onSlotClick}
 											defaultAppointmentOpacity={defaultAppointmentOpacity}
 											defaultAppointmentBgColor={defaultAppointmentBgColor}
 											renderTile={renderTile}
