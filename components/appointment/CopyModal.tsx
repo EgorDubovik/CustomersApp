@@ -14,9 +14,12 @@ import { SymbolView } from 'expo-symbols';
 import { useRouter } from 'expo-router';
 import { API_URL } from '@/constants/Config';
 import { toManualIsoString } from '@/components/scheduler/utils/timeOffPresets';
-import WheelDateTimePicker, { roundToMinuteStep } from './WheelDateTimePicker';
+import DateTimeRangePicker from './DateTimeRangePicker';
+import { roundToMinuteStep } from './WheelDateTimePicker';
 import { IAppointmentDetails } from './types';
 import { palette, styles } from './styles';
+
+const DEFAULT_COPY_DURATION_MS = 2 * 60 * 60 * 1000;
 
 interface CopyModalProps {
   visible: boolean;
@@ -32,17 +35,35 @@ export default function CopyModal({ visible, onClose, appointment, token, isDark
   const c = isDark ? palette.dark : palette.light;
 
   // Local States
-  const [copyDate, setCopyDate] = useState<Date>(new Date());
-  const [copyDurationHours, setCopyDurationHours] = useState<number>(2);
+  const [copyTimeFrom, setCopyTimeFrom] = useState<Date>(() => roundToMinuteStep(new Date(), 15));
+  const [copyTimeTo, setCopyTimeTo] = useState<Date>(() => new Date(roundToMinuteStep(new Date(), 15).getTime() + DEFAULT_COPY_DURATION_MS));
+  const [copyToTouched, setCopyToTouched] = useState(false);
+  const [copyTab, setCopyTab] = useState<'from' | 'to'>('from');
   const [isFinishCurrentAppointment, setIsFinishCurrentAppointment] = useState(true);
   const [copyLoading, setCopyLoading] = useState(false);
 
-  // Set initial copy date to next 15-min slot when modal opens
+  // Set initial copy range to next 15-min slot (+2h) when modal opens
   useEffect(() => {
     if (visible) {
-      setCopyDate(roundToMinuteStep(new Date(), 15));
+      const start = roundToMinuteStep(new Date(), 15);
+      setCopyTimeFrom(start);
+      setCopyTimeTo(new Date(start.getTime() + DEFAULT_COPY_DURATION_MS));
+      setCopyToTouched(false);
+      setCopyTab('from');
     }
   }, [visible]);
+
+  const handleCopyFromChange = (date: Date) => {
+    setCopyTimeFrom(date);
+    if (!copyToTouched) {
+      setCopyTimeTo(new Date(date.getTime() + DEFAULT_COPY_DURATION_MS));
+    }
+  };
+
+  const handleCopyToChange = (date: Date) => {
+    setCopyToTouched(true);
+    setCopyTimeTo(date);
+  };
 
   // Swipe gesture to close
   const panCopy = useRef(
@@ -61,11 +82,15 @@ export default function CopyModal({ visible, onClose, appointment, token, isDark
 
   const handleCreateCopy = async () => {
     if (copyLoading || !appointment || !token) return;
+    if (copyTimeTo <= copyTimeFrom) {
+      Alert.alert('Invalid Range', '"To" must be later than "From".');
+      return;
+    }
     setCopyLoading(true);
 
     // Wall-clock ISO (same as create/edit) so local time isn't shifted by UTC offset
-    const timeFromStr = toManualIsoString(copyDate);
-    const timeToStr = toManualIsoString(new Date(copyDate.getTime() + copyDurationHours * 3600_000));
+    const timeFromStr = toManualIsoString(copyTimeFrom);
+    const timeToStr = toManualIsoString(copyTimeTo);
 
     try {
       const response = await fetch(`${API_URL}/appointments/copy/${appointment.id}`, {
@@ -127,42 +152,23 @@ export default function CopyModal({ visible, onClose, appointment, token, isDark
             </Pressable>
           </View>
 
-          {/* Date & Time Selector */}
-          <View style={{ gap: 16 }}>
-            <View style={{ gap: 6 }}>
-              <Text style={[styles.stepperLabel, { color: c.textMuted }]}>Start Date & Time</Text>
-              <View style={{ backgroundColor: isDark ? 'rgba(0,0,0,0.12)' : 'rgba(0,0,0,0.02)', borderRadius: 12, paddingVertical: 6 }}>
-                <WheelDateTimePicker
-                  value={copyDate}
-                  onChange={setCopyDate}
-                  isDark={isDark}
-                  minuteStep={15}
-                  accentColor={c.primary}
-                />
-              </View>
-            </View>
-
-            <View style={{ gap: 6 }}>
-              <Text style={[styles.stepperLabel, { color: c.textMuted }]}>Duration</Text>
-              <View style={[styles.stepperRow, { backgroundColor: c.inputBg }]}>
-                <Pressable
-                  onPress={() => setCopyDurationHours(h => Math.max(1, h - 1))}
-                  style={({ pressed }) => [styles.stepperBtn, { backgroundColor: c.primary }, pressed && { opacity: 0.8 }]}
-                >
-                  <Text style={styles.stepperBtnText}>−</Text>
-                </Pressable>
-                <Text style={[styles.stepperValText, { color: c.text }]}>
-                  {copyDurationHours} Hour{copyDurationHours > 1 ? 's' : ''}
-                </Text>
-                <Pressable
-                  onPress={() => setCopyDurationHours(h => h + 1)}
-                  style={({ pressed }) => [styles.stepperBtn, { backgroundColor: c.primary }, pressed && { opacity: 0.8 }]}
-                >
-                  <Text style={styles.stepperBtnText}>+</Text>
-                </Pressable>
-              </View>
-            </View>
-          </View>
+          {/* Unified Start | End Date & Time Selector */}
+          <DateTimeRangePicker
+            timeFrom={copyTimeFrom}
+            timeTo={copyTimeTo}
+            activeTab={copyTab}
+            onActiveTabChange={setCopyTab}
+            onChangeFrom={handleCopyFromChange}
+            onChangeTo={handleCopyToChange}
+            isDark={isDark}
+            minuteStep={15}
+            accentColor={c.primary}
+            showResetLock={copyToTouched}
+            onResetLock={() => {
+              setCopyToTouched(false);
+              setCopyTimeTo(new Date(copyTimeFrom.getTime() + DEFAULT_COPY_DURATION_MS));
+            }}
+          />
 
           {/* Toggle */}
           <Pressable

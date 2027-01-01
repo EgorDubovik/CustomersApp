@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Pressable, Text, TextInput, View } from 'react-native';
+import { ScrollView } from 'react-native-gesture-handler';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,7 +9,8 @@ import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { useColorScheme } from '@/components/useColorScheme';
 import ServiceModal from '@/components/appointment/ServiceModal';
-import WheelDateTimePicker, { roundToMinuteStep } from '@/components/appointment/WheelDateTimePicker';
+import DateTimeRangePicker from '@/components/appointment/DateTimeRangePicker';
+import { roundToMinuteStep } from '@/components/appointment/WheelDateTimePicker';
 import { parseLocalDateTime } from '@/components/scheduler/utils/weeks';
 import { IService } from '@/components/appointment/types';
 import { palette } from '@/components/appointment/styles';
@@ -57,8 +59,13 @@ function wallClockIso(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}Z`;
 }
 
-const fmtDay = (d: Date) => d.toLocaleDateString('en-US', { month: 'short', day: '2-digit' });
-const fmtTime = (d: Date) => d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+const getInitials = (name: string) =>
+  (name || '?')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() || '')
+    .join('');
 
 /**
  * New appointment, the same flow as the web's "Create appointment": customer and
@@ -100,6 +107,8 @@ export default function CreateAppointmentScreen() {
   const [tagIds, setTagIds] = useState<number[]>([]);
   const [notes, setNotes] = useState(initialNotes);
   const [creating, setCreating] = useState(false);
+  const scrollRef = useRef<any>(null);
+  const lastTechTapRef = useRef<{ id: number; time: number } | null>(null);
 
   const authHeaders = useMemo(() => ({ Authorization: `Bearer ${token}`, Accept: 'application/json' }), [token]);
 
@@ -180,7 +189,16 @@ export default function CreateAppointmentScreen() {
     }
   };
 
-  const toggleTech = (id: number) => setTechIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggleTech = (id: number) => {
+    const now = Date.now();
+    if (lastTechTapRef.current && lastTechTapRef.current.id === id && now - lastTechTapRef.current.time < 320) {
+      lastTechTapRef.current = null;
+      setTechIds([id]);
+      return;
+    }
+    lastTechTapRef.current = { id, time: now };
+    setTechIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
   const toggleTag = (id: number) => setTagIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   // Stable object: the modal re-fills its fields whenever this changes
@@ -235,7 +253,7 @@ export default function CreateAppointmentScreen() {
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: c.bg }} keyboardVerticalOffset={90}>
       <Stack.Screen options={{ title: 'Create Appointment', headerTitleStyle: { fontWeight: '700' }, headerBackButtonDisplayMode: 'minimal', headerBackTitle: '' }} />
 
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scrollRef} contentContainerStyle={{ padding: 16, paddingBottom: 24 }} keyboardShouldPersistTaps="handled">
         {/* ─── Customer & address ─── */}
         <View style={card}>
           {loadingCustomer ? (
@@ -318,29 +336,23 @@ export default function CreateAppointmentScreen() {
 
         {/* ─── Time ─── */}
         <View style={card}>
-          <View style={{ flexDirection: 'row', gap: 8, padding: 4, borderRadius: 12, backgroundColor: c.inputBg }}>
-            {(['from', 'to'] as const).map((which) => {
-              const active = editingTime === which;
-              const d = which === 'from' ? timeFrom : timeTo;
-              return (
-                <Pressable key={which} onPress={() => setEditingTime(which)} style={{ flex: 1, alignItems: 'center', paddingVertical: 10, borderRadius: 10, backgroundColor: active ? c.card : 'transparent' }}>
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: active ? c.primary : c.textMuted }}>{which === 'from' ? 'FROM' : 'TO'}</Text>
-                  <Text style={{ fontSize: 14, fontWeight: active ? '800' : '600', color: c.text }}>{fmtDay(d)}</Text>
-                  <Text style={{ fontSize: 14, fontWeight: active ? '800' : '600', color: c.text }}>{fmtTime(d)}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <View style={{ marginTop: 10 }}>
-            <WheelDateTimePicker
-              key={editingTime}
-              value={editingTime === 'from' ? timeFrom : timeTo}
-              onChange={(date) => onTimeChange(date, editingTime)}
-              isDark={isDark}
-              minuteStep={15}
-              accentColor={c.primary}
-            />
-          </View>
+          <DateTimeRangePicker
+            timeFrom={timeFrom}
+            timeTo={timeTo}
+            activeTab={editingTime}
+            onActiveTabChange={setEditingTime}
+            onChangeFrom={(date) => onTimeChange(date, 'from')}
+            onChangeTo={(date) => onTimeChange(date, 'to')}
+            isDark={isDark}
+            minuteStep={15}
+            accentColor={c.primary}
+            externalScrollRef={scrollRef}
+            showResetLock={timeToTouched}
+            onResetLock={() => {
+              setTimeToTouched(false);
+              setTimeTo(new Date(timeFrom.getTime() + DEFAULT_DURATION_MS));
+            }}
+          />
         </View>
 
         {/* ─── Services ─── */}
@@ -373,23 +385,86 @@ export default function CreateAppointmentScreen() {
 
         {/* ─── Technicians ─── */}
         <View style={card}>
-          <Text style={sectionTitle}>TECHNICIANS</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          <Text style={sectionTitle}>
+            {`TECHNICIANS${techIds.length > 0 ? ` (${techIds.length})` : ''}`}
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingVertical: 2 }}>
             {activeEmployees.map((e) => {
               const selected = techIds.includes(e.id);
               return (
                 <Pressable
                   key={e.id}
                   onPress={() => toggleTech(e.id)}
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 20, borderWidth: 1, borderColor: selected ? e.color || c.primary : c.cardBorder, backgroundColor: selected ? (e.color || c.primary) + '22' : 'transparent' }}
+                  style={{
+                    width: 74,
+                    alignItems: 'center',
+                    paddingVertical: 7,
+                    paddingHorizontal: 4,
+                    borderRadius: 12,
+                    gap: 5,
+                    backgroundColor: selected ? c.primaryMuted : 'transparent',
+                  }}
                 >
-                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: e.color || c.primary }} />
-                  <Text style={{ fontSize: 14, fontWeight: selected ? '700' : '500', color: c.text }}>{e.name}</Text>
-                  {selected && <SymbolView name={{ ios: 'checkmark', android: 'check', web: 'check' }} size={11} tintColor={c.text} />}
+                  <View style={{ position: 'relative' }}>
+                    <View
+                      style={{
+                        padding: 2,
+                        borderRadius: 26,
+                        borderWidth: 2,
+                        borderColor: selected ? c.primary : 'transparent',
+                      }}
+                    >
+                      <View
+                        style={{
+                          width: 42,
+                          height: 42,
+                          borderRadius: 21,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor: e.color || '#64748b',
+                        }}
+                      >
+                        <Text style={{ color: '#ffffff', fontSize: 14, fontWeight: '700' }}>
+                          {getInitials(e.name)}
+                        </Text>
+                      </View>
+                    </View>
+                    {selected && (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          right: 0,
+                          bottom: 0,
+                          width: 17,
+                          height: 17,
+                          borderRadius: 9,
+                          borderWidth: 2,
+                          borderColor: c.card,
+                          backgroundColor: c.primary,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <SymbolView name={{ ios: 'checkmark', android: 'check', web: 'check' }} size={9} tintColor="#ffffff" />
+                      </View>
+                    )}
+                  </View>
+                  <Text
+                    style={{
+                      fontSize: 11,
+                      fontWeight: '600',
+                      textAlign: 'center',
+                      lineHeight: 13,
+                      color: selected ? c.primary : c.text,
+                    }}
+                    numberOfLines={2}
+                  >
+                    {e.name}
+                  </Text>
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
         </View>
 
         {/* ─── Additional information ─── */}

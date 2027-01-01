@@ -12,6 +12,7 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
+  withTiming,
 } from 'react-native-reanimated';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -21,12 +22,20 @@ const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
 const HOURS_12 = ['12', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'];
 const PERIODS = ['AM', 'PM'];
 
-const SNAP_SPRING = {
-  damping: 26,
-  stiffness: 280,
-  mass: 0.7,
+/** Soft critically-damped spring for slow drag settle & gentle nudges (iOS UIPickerView feel) */
+const SETTLE_SPRING = {
+  damping: 22,
+  stiffness: 165,
+  mass: 0.9,
   overshootClamping: true,
 } as const;
+
+/** Pure worklet cubic ease-out (initial slope = 3.0) for exact velocity-matched deceleration */
+function easeOutCubic(t: number): number {
+  'worklet';
+  const inv = 1 - t;
+  return 1 - inv * inv * inv;
+}
 
 export function roundToMinuteStep(date: Date, step = 15): Date {
   const d = new Date(date.getTime());
@@ -134,6 +143,8 @@ interface WheelColumnProps {
   flex: number;
   textColor: string;
   mutedColor: string;
+  externalScrollRef?: React.RefObject<any>;
+  syncKey?: string | number;
 }
 
 function WheelColumn({
@@ -147,72 +158,35 @@ function WheelColumn({
   flex,
   textColor,
   mutedColor,
+  externalScrollRef,
+  syncKey,
 }: WheelColumnProps) {
   const wheelHeight = itemHeight * visibleItems;
   const centerSlot = Math.floor(visibleItems / 2);
   const centerTop = centerSlot * itemHeight;
-  const halfRender = centerSlot + 2;
+  const halfRender = centerSlot + 4;
 
   const initialPos = mode === 'bounded' ? Math.max(0, Math.min(count - 1, selectedValue)) : selectedValue;
   const offset = useSharedValue(initialPos);
   const startOffset = useSharedValue(initialPos);
   const isDragging = useSharedValue(false);
+  const settled = useSharedValue(true);
+  const panFinalized = useSharedValue(true);
+  const tapFinalized = useSharedValue(true);
+  const pendingTarget = useSharedValue<number | null>(null);
+  const lastVelocityY = useSharedValue(0);
+  const lastUpdateTs = useSharedValue(0);
+  const prevTranslationY = useSharedValue(0);
 
   const [centerIndex, setCenterIndex] = useState<number>(initialPos);
   const lastCommittedValueRef = useRef<number>(selectedValue);
+  const prevSyncKeyRef = useRef<string | number | undefined>(syncKey);
   const onSelectRef = useRef(onSelectValue);
   onSelectRef.current = onSelectValue;
 
   const updateCenter = useCallback((idx: number) => {
     setCenterIndex(idx);
   }, []);
-
-  // Update visible virtual window only when crossing an item boundary
-  useAnimatedReaction(
-    () => Math.round(offset.value),
-    (curr, prev) => {
-      if (curr !== prev) {
-        runOnJS(updateCenter)(curr);
-      }
-    },
-    [offset, updateCenter],
-  );
-
-  // Sync external prop changes (e.g. FROM <-> TO tab switch or quick-add chips)
-  useEffect(() => {
-    if (selectedValue === lastCommittedValueRef.current) return;
-    lastCommittedValueRef.current = selectedValue;
-
-    const currentPos = Math.round(offset.value);
-    if (mode === 'loop' && count > 0) {
-      const currentMod = mod(currentPos, count);
-      let diff = mod(selectedValue, count) - currentMod;
-      if (diff > count / 2) diff -= count;
-      if (diff < -count / 2) diff += count;
-      if (diff !== 0) {
-        const nextPos = currentPos + diff;
-        offset.value = withSpring(nextPos, SNAP_SPRING);
-        setCenterIndex(nextPos);
-      }
-    } else if (mode === 'bounded') {
-      const clamped = Math.max(0, Math.min(count - 1, selectedValue));
-      if (clamped !== currentPos) {
-        offset.value = withSpring(clamped, SNAP_SPRING);
-        setCenterIndex(clamped);
-      }
-    } else {
-      // Infinite date column: jump directly if far away, spring if nearby
-      const diff = selectedValue - currentPos;
-      if (Math.abs(diff) > 14) {
-        cancelAnimation(offset);
-        offset.value = selectedValue;
-        setCenterIndex(selectedValue);
-      } else if (diff !== 0) {
-        offset.value = withSpring(selectedValue, SNAP_SPRING);
-        setCenterIndex(selectedValue);
-      }
-    }
-  }, [selectedValue, mode, count, offset]);
 
   const commitTarget = useCallback(
     (targetPos: number) => {
@@ -223,33 +197,200 @@ function WheelColumn({
             ? Math.max(0, Math.min(count - 1, targetPos))
             : targetPos;
 
-      setCenterIndex(targetPos);
       lastCommittedValueRef.current = logical;
       onSelectRef.current(logical);
     },
     [mode, count],
   );
 
+  // Update visible virtual window smoothly as offset crosses each item boundary,
+  // and commit a pending momentum/tap target once it enters the center band.
+  useAnimatedReaction(
+    () => Math.round(offset.value),
+    (curr, prev) => {
+      if (curr !== prev) {
+        runOnJS(updateCenter)(curr);
+        if (pendingTarget.value !== null && curr === pendingTarget.value) {
+          pendingTarget.value = null;
+          runOnJS(commitTarget)(curr);
+        }
+      }
+    },
+    [offset, pendingTarget, updateCenter, commitTarget],
+  );
+
+  // Sync external prop changes (e.g. FROM <-> TO tab switch or quick-add chips)
+  useEffect(() => {
+    const syncKeyChanged = syncKey !== prevSyncKeyRef.current;
+    prevSyncKeyRef.current = syncKey;
+
+    if (!syncKeyChanged && selectedValue === lastCommittedValueRef.current) return;
+    lastCommittedValueRef.current = selectedValue;
+    pendingTarget.value = null;
+
+    const rawPos = offset.value;
+    const currentPos = Math.round(rawPos);
+    if (mode === 'loop' && count > 0) {
+      const currentMod = mod(currentPos, count);
+      let diff = mod(selectedValue, count) - currentMod;
+      if (diff > count / 2) diff -= count;
+      if (diff < -count / 2) diff += count;
+      const nextPos = currentPos + diff;
+      if (Math.abs(nextPos - rawPos) > 0.001) {
+        offset.value = withTiming(nextPos, { duration: 300, easing: easeOutCubic }, (finished) => {
+          if (finished) runOnJS(updateCenter)(nextPos);
+        });
+      } else if (syncKeyChanged) {
+        cancelAnimation(offset);
+        offset.value = nextPos;
+      }
+    } else if (mode === 'bounded') {
+      const clamped = Math.max(0, Math.min(count - 1, selectedValue));
+      if (Math.abs(clamped - rawPos) > 0.001) {
+        offset.value = withTiming(clamped, { duration: 260, easing: easeOutCubic }, (finished) => {
+          if (finished) runOnJS(updateCenter)(clamped);
+        });
+      } else if (syncKeyChanged) {
+        cancelAnimation(offset);
+        offset.value = clamped;
+      }
+    } else {
+      // Infinite date column: jump directly if far away, smoothly glide if nearby
+      const diff = selectedValue - rawPos;
+      if (Math.abs(diff) > 14) {
+        cancelAnimation(offset);
+        offset.value = selectedValue;
+        setCenterIndex(selectedValue);
+      } else if (Math.abs(diff) > 0.001) {
+        offset.value = withTiming(selectedValue, { duration: 320, easing: easeOutCubic }, (finished) => {
+          if (finished) runOnJS(updateCenter)(selectedValue);
+        });
+      } else if (syncKeyChanged) {
+        cancelAnimation(offset);
+        offset.value = selectedValue;
+      }
+    }
+  }, [selectedValue, syncKey, mode, count, offset, pendingTarget, updateCenter]);
+
   const gesture = useMemo(() => {
     const isBounded = mode === 'bounded';
     const maxIdx = Math.max(0, count - 1);
 
-    const snapToNearest = (targetFloat: number) => {
+    const animateToTarget = (rawTarget: number, velocityItemsPerSec = 0, isTap = false) => {
       'worklet';
-      let target = Math.round(targetFloat);
+      settled.value = true;
+      let target = Math.round(rawTarget);
       if (isBounded) {
         target = Math.max(0, Math.min(maxIdx, target));
       }
-      offset.value = withSpring(target, SNAP_SPRING);
-      runOnJS(commitTarget)(target);
+
+      const dist = target - offset.value;
+      const absD = Math.abs(dist);
+      const absV = Math.abs(velocityItemsPerSec);
+      const alreadyAtCenter = Math.round(offset.value) === target;
+
+      const onAnimationFinish = (finished?: boolean) => {
+        'worklet';
+        if (!finished) return;
+        runOnJS(updateCenter)(target);
+        if (pendingTarget.value === target) {
+          pendingTarget.value = null;
+          runOnJS(commitTarget)(target);
+        }
+      };
+
+      if (alreadyAtCenter || absD < 0.001) {
+        pendingTarget.value = null;
+        runOnJS(commitTarget)(target);
+      } else {
+        // Defer commit until target reaches the center highlight band (or animation finishes)
+        // so the header never flashes a premature target if the user catches the wheel mid-spin.
+        pendingTarget.value = target;
+      }
+
+      if (absD < 0.001) {
+        offset.value = target;
+        runOnJS(updateCenter)(target);
+      } else if (isTap) {
+        const tapDuration = Math.min(340, 210 + absD * 45);
+        offset.value = withTiming(target, { duration: tapDuration, easing: easeOutCubic }, onAnimationFinish);
+      } else if (absV >= 0.7 && dist * velocityItemsPerSec > 0 && absD > 1.05) {
+        // Momentum glide: exact C1 velocity match with cubic ease-out (initial slope = 3)
+        // Duration scales smoothly from ~0.45s (light flick) to ~1.35s (hard throw)
+        const matchedMs = ((3 * absD) / absV) * 1000;
+        const duration = Math.max(280, Math.min(1350, matchedMs));
+        offset.value = withTiming(target, { duration, easing: easeOutCubic }, onAnimationFinish);
+      } else {
+        // Slow placement, gentle 1-step nudge, or rubber-band return: silky iOS spring
+        offset.value = withSpring(
+          target,
+          { ...SETTLE_SPRING, velocity: velocityItemsPerSec },
+          onAnimationFinish,
+        );
+      }
+    };
+
+    const finishDrag = (nativeVelocityY: number) => {
+      'worklet';
+      const now = Date.now();
+      const recentlyMoved = lastUpdateTs.value > 0 && now - lastUpdateTs.value < 45;
+      let rawVelY = nativeVelocityY;
+      // On 120Hz iOS (and some Android touch panels), touchesEnded can drop velocityY on the
+      // final lift frame; preserve the recent smoothed velocity only within a tight <45ms window.
+      if (
+        recentlyMoved &&
+        (Math.abs(rawVelY) < 40 ||
+          (rawVelY * lastVelocityY.value > 0 && Math.abs(lastVelocityY.value) > Math.abs(rawVelY)))
+      ) {
+        rawVelY = lastVelocityY.value;
+      }
+
+      const v = -rawVelY / itemHeight; // items per second
+      const absV = Math.abs(v);
+
+      // Out-of-bounds rubber-band release on bounded columns (AM/PM)
+      if (isBounded && ((offset.value < 0 && v <= 0) || (offset.value > maxIdx && v >= 0))) {
+        animateToTarget(offset.value, v * 0.25);
+        return;
+      }
+
+      // Dead stop / slow careful drag -> settle gently to the nearest item
+      if (absV < 0.7) {
+        animateToTarget(Math.round(offset.value), v);
+        return;
+      }
+
+      // Directional flick:
+      // - Gentle push advances to at least the nearest item in the push direction
+      // - Stronger push glides proportionally further across items with Apple-like deceleration
+      const decelTimeSec = Math.min(1.3, 0.16 + 0.26 * Math.log(1 + absV));
+      const maxJump = isBounded ? maxIdx + 1 : 40;
+      const rawInertia = (v * decelTimeSec) / 3;
+      const clampedInertia = Math.max(-maxJump, Math.min(maxJump, rawInertia));
+      const projected = offset.value + clampedInertia;
+
+      const target =
+        v > 0
+          ? Math.max(Math.floor(offset.value + 0.001) + 1, Math.round(projected))
+          : Math.min(Math.ceil(offset.value - 0.001) - 1, Math.round(projected));
+
+      animateToTarget(target, v);
     };
 
     const pan = Gesture.Pan()
-      .activeOffsetY([-4, 4])
+      .activeOffsetY([-2, 2])
       .failOffsetX([-20, 20])
+      .shouldCancelWhenOutside(false)
       .onBegin(() => {
         cancelAnimation(offset);
+        pendingTarget.value = null;
+        settled.value = false;
+        panFinalized.value = false;
+        tapFinalized.value = false;
         startOffset.value = offset.value;
+        lastVelocityY.value = 0;
+        lastUpdateTs.value = 0;
+        prevTranslationY.value = 0;
       })
       .onStart(() => {
         isDragging.value = true;
@@ -261,41 +402,96 @@ function WheelColumn({
           else if (next > maxIdx) next = maxIdx + (next - maxIdx) * 0.25;
         }
         offset.value = next;
+
+        const now = Date.now();
+        const dy = e.translationY - prevTranslationY.value;
+        const dt = lastUpdateTs.value > 0 ? now - lastUpdateTs.value : 0;
+        let sampleVel = e.velocityY;
+        if (Math.abs(sampleVel) < 1 && dt > 0 && dt < 100 && Math.abs(dy) > 0.5) {
+          sampleVel = (dy / dt) * 1000;
+        }
+        // Always blend velocity on regular move samples so slowing down decays cleanly to 0
+        if (lastUpdateTs.value === 0 || dt >= 4 || Math.abs(dy) > 0.25 || Math.abs(sampleVel) > 20) {
+          lastVelocityY.value =
+            lastUpdateTs.value > 0 && dt < 80
+              ? lastVelocityY.value * 0.3 + sampleVel * 0.7
+              : sampleVel;
+          lastUpdateTs.value = now;
+        }
+        prevTranslationY.value = e.translationY;
       })
       .onEnd((e) => {
         isDragging.value = false;
-        const velocityItemsPerSec = -e.velocityY / itemHeight;
-        // Slow drag snaps cleanly to the nearest item; fast flick glides then snaps
-        const inertia = Math.abs(velocityItemsPerSec) < 2.2 ? 0 : velocityItemsPerSec * 0.16;
-        const maxJump = isBounded ? maxIdx + 1 : 20;
-        const clampedInertia = Math.max(-maxJump, Math.min(maxJump, inertia));
-        snapToNearest(offset.value + clampedInertia);
+        finishDrag(e.velocityY);
       })
-      .onFinalize((_, success) => {
+      .onFinalize((e, success) => {
         if (!success && isDragging.value) {
           isDragging.value = false;
-          snapToNearest(offset.value);
+          finishDrag(e.velocityY);
+        } else if (
+          !success &&
+          !settled.value &&
+          tapFinalized.value &&
+          Math.abs(offset.value - Math.round(offset.value)) > 0.001
+        ) {
+          // Both pan and tap failed (e.g. long-hold or horizontal swipe after stopping a spin)
+          animateToTarget(Math.round(offset.value), 0);
         }
+        panFinalized.value = true;
       });
+
+    if (externalScrollRef) {
+      pan.blocksExternalGesture(externalScrollRef);
+    }
 
     const tap = Gesture.Tap()
       .maxDistance(6)
+      .onBegin(() => {
+        tapFinalized.value = false;
+      })
       .onEnd((e, success) => {
         if (!success) return;
         const tappedSlot = Math.floor(e.y / itemHeight);
         const delta = tappedSlot - centerSlot;
         const base = Math.round(offset.value);
-        if (delta === 0 && Math.abs(offset.value - base) < 0.001) return;
-        snapToNearest(base + delta);
+        if (delta === 0 && Math.abs(offset.value - base) < 0.001) {
+          settled.value = true;
+          return;
+        }
+        animateToTarget(base + delta, 0, true);
       })
       .onFinalize((_, success) => {
-        if (!success && !isDragging.value && Math.abs(offset.value - Math.round(offset.value)) > 0.001) {
-          snapToNearest(offset.value);
+        tapFinalized.value = true;
+        if (
+          !success &&
+          !settled.value &&
+          panFinalized.value &&
+          Math.abs(offset.value - Math.round(offset.value)) > 0.001
+        ) {
+          animateToTarget(Math.round(offset.value), 0);
         }
       });
 
     return Gesture.Exclusive(pan, tap);
-  }, [mode, count, itemHeight, centerSlot, offset, startOffset, isDragging, commitTarget]);
+  }, [
+    mode,
+    count,
+    itemHeight,
+    centerSlot,
+    offset,
+    startOffset,
+    isDragging,
+    settled,
+    panFinalized,
+    tapFinalized,
+    pendingTarget,
+    lastVelocityY,
+    lastUpdateTs,
+    prevTranslationY,
+    commitTarget,
+    updateCenter,
+    externalScrollRef,
+  ]);
 
   const renderedIndices = useMemo(() => {
     const indices: number[] = [];
@@ -338,6 +534,10 @@ export interface WheelDateTimePickerProps {
   itemHeight?: number;
   visibleItems?: number;
   accentColor?: string;
+  /** Optional ref to an ancestor RNGH ScrollView so fast vertical flicks never get stolen by scrolling */
+  externalScrollRef?: React.RefObject<any>;
+  /** Optional scope key (e.g. 'from' | 'to' tab) — changing it cancels any in-flight spin and re-syncs */
+  syncKey?: string | number;
 }
 
 /**
@@ -356,6 +556,8 @@ export default function WheelDateTimePicker({
   itemHeight = 42,
   visibleItems = 5,
   accentColor = '#077afe',
+  externalScrollRef,
+  syncKey,
 }: WheelDateTimePickerProps) {
   const safeValue = useMemo(() => {
     const d = value instanceof Date && !isNaN(value.getTime()) ? value : new Date();
@@ -461,6 +663,8 @@ export default function WheelDateTimePicker({
         flex={2.1}
         textColor={textColor}
         mutedColor={mutedColor}
+        externalScrollRef={externalScrollRef}
+        syncKey={syncKey}
       />
       <WheelColumn
         mode="loop"
@@ -473,6 +677,8 @@ export default function WheelDateTimePicker({
         flex={0.85}
         textColor={textColor}
         mutedColor={mutedColor}
+        externalScrollRef={externalScrollRef}
+        syncKey={syncKey}
       />
       <WheelColumn
         mode="loop"
@@ -485,6 +691,8 @@ export default function WheelDateTimePicker({
         flex={0.85}
         textColor={textColor}
         mutedColor={mutedColor}
+        externalScrollRef={externalScrollRef}
+        syncKey={syncKey}
       />
       <WheelColumn
         mode="bounded"
@@ -497,6 +705,8 @@ export default function WheelDateTimePicker({
         flex={0.95}
         textColor={textColor}
         mutedColor={mutedColor}
+        externalScrollRef={externalScrollRef}
+        syncKey={syncKey}
       />
     </View>
   );

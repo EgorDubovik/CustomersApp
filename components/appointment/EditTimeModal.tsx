@@ -1,20 +1,19 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Modal,
   View,
   Text,
   Pressable,
   ActivityIndicator,
-  ScrollView,
   Alert,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { GestureHandlerRootView, ScrollView } from 'react-native-gesture-handler';
 import { SymbolView } from 'expo-symbols';
 import { API_URL } from '@/constants/Config';
 import { useToast } from '@/context/ToastContext';
 import { parseLocalDateTime } from '@/components/scheduler/utils/weeks';
-import WheelDateTimePicker from './WheelDateTimePicker';
+import DateTimeRangePicker from './DateTimeRangePicker';
 import { IAppointmentDetails } from './types';
 import { palette, styles } from './styles';
 
@@ -46,7 +45,8 @@ export default function EditTimeModal({
   const [editTimeTo, setEditTimeTo] = useState<Date>(new Date());
   const [timeToIsSelected, setTimeToIsSelected] = useState(false);
   const [updateTimeLoading, setUpdateTimeLoading] = useState(false);
-  const [selectedEditTab, setSelectedEditTab] = useState<'timeFrom' | 'timeTo'>('timeFrom');
+  const [selectedEditTab, setSelectedEditTab] = useState<'from' | 'to'>('from');
+  const scrollRef = useRef<any>(null);
 
   // Initialize fields on open (parseLocalDateTime avoids UTC shifting wall-clock strings)
   useEffect(() => {
@@ -56,7 +56,7 @@ export default function EditTimeModal({
       setEditTimeFrom(start);
       setEditTimeTo(end);
       setTimeToIsSelected(false);
-      setSelectedEditTab('timeFrom');
+      setSelectedEditTab('from');
     }
   }, [visible, appointment]);
 
@@ -67,8 +67,8 @@ export default function EditTimeModal({
       .padStart(2, '0')}:${date.getSeconds().toString().padStart(2, '0')}Z`;
   };
 
-  const applyTimeChange = (which: 'timeFrom' | 'timeTo', selectedDate: Date) => {
-    if (which === 'timeFrom') {
+  const applyTimeChange = (which: 'from' | 'to', selectedDate: Date) => {
+    if (which === 'from') {
       setEditTimeFrom(selectedDate);
       if (!timeToIsSelected) {
         setEditTimeTo(new Date(selectedDate.getTime() + 2 * 3600_000));
@@ -81,6 +81,10 @@ export default function EditTimeModal({
 
   const handleUpdateAppointmentTime = async () => {
     if (updateTimeLoading || !appointment || !token) return;
+    if (editTimeTo <= editTimeFrom) {
+      Alert.alert('Invalid Range', '"To" must be later than "From".');
+      return;
+    }
     setUpdateTimeLoading(true);
 
     try {
@@ -150,76 +154,24 @@ export default function EditTimeModal({
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={{ paddingBottom: 16 }} showsVerticalScrollIndicator={false}>
-            {/* Tab selectors matching the web layout */}
-            <View style={[styles.editTimeTabsContainer, { backgroundColor: c.inputBg }]}>
-              <Pressable
-                onPress={() => setSelectedEditTab('timeFrom')}
-                style={[
-                  styles.editTimeTab,
-                  selectedEditTab === 'timeFrom' && { backgroundColor: isDark ? 'rgba(0,0,0,0.25)' : '#FFFFFF' },
-                ]}
-              >
-                <Text style={[styles.editTimeTabLabel, { color: selectedEditTab === 'timeFrom' ? c.text : c.textMuted }]}>
-                  From:
-                </Text>
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={[styles.editTimeTabVal, { color: selectedEditTab === 'timeFrom' ? c.text : c.textMuted, fontWeight: '700' }]}>
-                    {formatDate(editTimeFrom, 'MMM DD')}
-                  </Text>
-                  <Text style={[styles.editTimeTabValTime, { color: selectedEditTab === 'timeFrom' ? c.text : c.textMuted }]}>
-                    {formatDate(editTimeFrom, 'hh:mm A')}
-                  </Text>
-                </View>
-              </Pressable>
-
-              <Pressable
-                onPress={() => setSelectedEditTab('timeTo')}
-                style={[
-                  styles.editTimeTab,
-                  selectedEditTab === 'timeTo' && { backgroundColor: isDark ? 'rgba(0,0,0,0.25)' : '#FFFFFF' },
-                ]}
-              >
-                <Text style={[styles.editTimeTabLabel, { color: selectedEditTab === 'timeTo' ? c.text : c.textMuted }]}>
-                  To:
-                </Text>
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={[styles.editTimeTabVal, { color: selectedEditTab === 'timeTo' ? c.text : c.textMuted, fontWeight: '700' }]}>
-                    {formatDate(editTimeTo, 'MMM DD')}
-                  </Text>
-                  <Text style={[styles.editTimeTabValTime, { color: selectedEditTab === 'timeTo' ? c.text : c.textMuted }]}>
-                    {formatDate(editTimeTo, 'hh:mm A')}
-                  </Text>
-                </View>
-              </Pressable>
-            </View>
-
-            {/* Reset lock button below tabs if To is customized */}
-            {selectedEditTab === 'timeTo' && timeToIsSelected && (
-              <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 12, marginRight: 4 }}>
-                <Pressable
-                  onPress={() => {
-                    setTimeToIsSelected(false);
-                    setEditTimeTo(new Date(editTimeFrom.getTime() + 2 * 3600_000));
-                  }}
-                  style={{ paddingVertical: 4, paddingHorizontal: 8, backgroundColor: c.primaryMuted, borderRadius: 6 }}
-                >
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: c.primary }}>Reset lock (+2h)</Text>
-                </Pressable>
-              </View>
-            )}
-
-            {/* Unified wheel picker (15-min steps, matches web) */}
-            <View style={{ backgroundColor: isDark ? 'rgba(0,0,0,0.12)' : 'rgba(0,0,0,0.02)', borderRadius: 12, paddingVertical: 6, marginTop: 8 }}>
-              <WheelDateTimePicker
-                key={selectedEditTab}
-                value={selectedEditTab === 'timeFrom' ? editTimeFrom : editTimeTo}
-                onChange={(date) => applyTimeChange(selectedEditTab, date)}
-                isDark={isDark}
-                minuteStep={15}
-                accentColor={c.primary}
-              />
-            </View>
+          <ScrollView ref={scrollRef} contentContainerStyle={{ paddingBottom: 16 }} showsVerticalScrollIndicator={false}>
+            <DateTimeRangePicker
+              timeFrom={editTimeFrom}
+              timeTo={editTimeTo}
+              activeTab={selectedEditTab}
+              onActiveTabChange={setSelectedEditTab}
+              onChangeFrom={(date) => applyTimeChange('from', date)}
+              onChangeTo={(date) => applyTimeChange('to', date)}
+              isDark={isDark}
+              minuteStep={15}
+              accentColor={c.primary}
+              externalScrollRef={scrollRef}
+              showResetLock={timeToIsSelected}
+              onResetLock={() => {
+                setTimeToIsSelected(false);
+                setEditTimeTo(new Date(editTimeFrom.getTime() + 2 * 3600_000));
+              }}
+            />
           </ScrollView>
 
           {/* Actions */}

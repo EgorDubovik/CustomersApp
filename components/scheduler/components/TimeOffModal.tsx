@@ -4,7 +4,6 @@ import {
 	View,
 	Text,
 	Pressable,
-	ScrollView,
 	TextInput,
 	ActivityIndicator,
 	Alert,
@@ -12,14 +11,14 @@ import {
 	StyleSheet,
 	KeyboardAvoidingView,
 } from 'react-native';
-import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
+import { GestureHandlerRootView, ScrollView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SymbolView } from 'expo-symbols';
 import { API_URL } from '@/constants/Config';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { useColorScheme } from '@/components/useColorScheme';
-import { formatDate } from '../utils/TimeHelper';
+import DateTimeRangePicker from '@/components/appointment/DateTimeRangePicker';
 import { parseLocalDateTime } from '../utils/weeks';
 import {
 	buildTimeOffPreset,
@@ -75,6 +74,7 @@ export default function TimeOffModal({
 	const [saving, setSaving] = useState(false);
 	const [deleting, setDeleting] = useState(false);
 	const lastTapRef = useRef<{ id: number; time: number } | null>(null);
+	const scrollRef = useRef<any>(null);
 
 	const isEditMode = Boolean(editingTimeOff);
 	const canModify = !editingTimeOff || isStaff || Number(editingTimeOff.tech_id) === Number(user?.id);
@@ -130,27 +130,6 @@ export default function TimeOffModal({
 		} else {
 			setTimeTo(new Date(picked));
 		}
-	};
-
-	const onIosPickerChange = (_event: any, selectedDate?: Date) => {
-		if (selectedDate) applyDateChange(selectedTab, selectedDate);
-	};
-
-	const openAndroidPicker = (which: 'from' | 'to', mode: 'date' | 'time') => {
-		const current = which === 'from' ? timeFrom : timeTo;
-		DateTimePickerAndroid.open({
-			value: current,
-			mode,
-			onValueChange: (_, selected) => {
-				const next = new Date(current);
-				if (mode === 'date') {
-					next.setFullYear(selected.getFullYear(), selected.getMonth(), selected.getDate());
-				} else {
-					next.setHours(selected.getHours(), selected.getMinutes(), 0, 0);
-				}
-				applyDateChange(which, next);
-			},
-		});
 	};
 
 	const handleToggleTech = (id: number) => {
@@ -284,32 +263,31 @@ export default function TimeOffModal({
 				danger: '#dc2626',
 			};
 
-	const activeDate = selectedTab === 'from' ? timeFrom : timeTo;
-
 	return (
 		<Modal animationType="slide" transparent={true} visible={visible} onRequestClose={() => !saving && !deleting && onClose()}>
-			<KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
-				<Pressable style={styles.overlay} onPress={() => !saving && !deleting && onClose()}>
-					<Pressable
-						onPress={(e) => e.stopPropagation()}
-						style={[styles.card, { backgroundColor: palette.card, paddingBottom: Math.max(insets.bottom, 20) }]}
-					>
-						<View style={styles.dragArea}>
-							<View style={styles.dragHandle} />
-						</View>
+			<GestureHandlerRootView style={{ flex: 1 }}>
+				<KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+					<Pressable style={styles.overlay} onPress={() => !saving && !deleting && onClose()}>
+						<Pressable
+							onPress={(e) => e.stopPropagation()}
+							style={[styles.card, { backgroundColor: palette.card, paddingBottom: Math.max(insets.bottom, 20) }]}
+						>
+							<View style={styles.dragArea}>
+								<View style={styles.dragHandle} />
+							</View>
 
-						<View style={styles.header}>
-							<Text style={[styles.title, { color: palette.text }]}>{isEditMode ? 'Edit Time Off' : 'Block Time'}</Text>
-							<Pressable
-								onPress={() => !saving && !deleting && onClose()}
-								hitSlop={14}
-								style={({ pressed }) => [styles.closeBtn, { backgroundColor: palette.surface }, pressed && { opacity: 0.7 }]}
-							>
-								<SymbolView name={{ ios: 'xmark', android: 'close', web: 'close' }} size={14} tintColor={palette.muted} />
-							</Pressable>
-						</View>
+							<View style={styles.header}>
+								<Text style={[styles.title, { color: palette.text }]}>{isEditMode ? 'Edit Time Off' : 'Block Time'}</Text>
+								<Pressable
+									onPress={() => !saving && !deleting && onClose()}
+									hitSlop={14}
+									style={({ pressed }) => [styles.closeBtn, { backgroundColor: palette.surface }, pressed && { opacity: 0.7 }]}
+								>
+									<SymbolView name={{ ios: 'xmark', android: 'close', web: 'close' }} size={14} tintColor={palette.muted} />
+								</Pressable>
+							</View>
 
-						<ScrollView style={{ maxHeight: 500 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 12 }}>
+							<ScrollView ref={scrollRef} style={{ maxHeight: 520 }} showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 12 }}>
 							{/* Quick presets */}
 							{canModify && (
 								<View style={styles.section}>
@@ -393,55 +371,20 @@ export default function TimeOffModal({
 								</View>
 							)}
 
-							{/* From / To tabs */}
-							<View style={[styles.tabsRow, { backgroundColor: palette.surface }]}>
-								<Pressable
-									onPress={() => setSelectedTab('from')}
-									style={[styles.tabBtn, selectedTab === 'from' && { backgroundColor: isDark ? 'rgba(0,0,0,0.3)' : '#ffffff' }]}
-								>
-									<Text style={[styles.tabLabel, { color: palette.muted }]}>FROM</Text>
-									<Text style={[styles.tabValue, { color: palette.text }]}>{formatDate(timeFrom, 'MMM DD · hh:mm A')}</Text>
-								</Pressable>
-								<Pressable
-									onPress={() => setSelectedTab('to')}
-									style={[styles.tabBtn, selectedTab === 'to' && { backgroundColor: isDark ? 'rgba(0,0,0,0.3)' : '#ffffff' }]}
-								>
-									<Text style={[styles.tabLabel, { color: palette.muted }]}>TO</Text>
-									<Text style={[styles.tabValue, { color: palette.text }]}>{formatDate(timeTo, 'MMM DD · hh:mm A')}</Text>
-								</Pressable>
-							</View>
-
-							{/* Always-on native Date + Time picker */}
-							{canModify &&
-								(Platform.OS === 'ios' ? (
-									<View style={[styles.pickerBox, { backgroundColor: isDark ? 'rgba(0,0,0,0.18)' : 'rgba(0,0,0,0.02)' }]}>
-										<DateTimePicker
-											value={activeDate}
-											mode="datetime"
-											display="spinner"
-											onValueChange={onIosPickerChange}
-											textColor={palette.text}
-											style={{ height: 170, width: '100%' }}
-										/>
-									</View>
-								) : (
-									<View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-										<Pressable
-											onPress={() => openAndroidPicker(selectedTab, 'date')}
-											style={[styles.androidPickerBtn, { backgroundColor: palette.surface }]}
-										>
-											<SymbolView name={{ ios: 'calendar', android: 'calendar_today', web: 'calendar_today' }} size={16} tintColor={palette.primary} />
-											<Text style={{ fontSize: 14, fontWeight: '700', color: palette.text }}>{formatDate(activeDate, 'MMM DD, YYYY')}</Text>
-										</Pressable>
-										<Pressable
-											onPress={() => openAndroidPicker(selectedTab, 'time')}
-											style={[styles.androidPickerBtn, { backgroundColor: palette.surface }]}
-										>
-											<SymbolView name={{ ios: 'clock', android: 'schedule', web: 'schedule' }} size={16} tintColor={palette.primary} />
-											<Text style={{ fontSize: 14, fontWeight: '700', color: palette.text }}>{formatDate(activeDate, 'hh:mm A')}</Text>
-										</Pressable>
-									</View>
-								))}
+							{/* Unified Start | End Date & Time picker */}
+							<DateTimeRangePicker
+								timeFrom={timeFrom}
+								timeTo={timeTo}
+								activeTab={selectedTab}
+								onActiveTabChange={setSelectedTab}
+								onChangeFrom={(picked) => applyDateChange('from', picked)}
+								onChangeTo={(picked) => applyDateChange('to', picked)}
+								isDark={isDark}
+								minuteStep={15}
+								accentColor={palette.primary}
+								externalScrollRef={scrollRef}
+								disabled={!canModify}
+							/>
 
 							{/* Optional Note */}
 							<View style={[styles.section, { marginTop: 14 }]}>
@@ -505,7 +448,8 @@ export default function TimeOffModal({
 						</View>
 					</Pressable>
 				</Pressable>
-			</KeyboardAvoidingView>
+				</KeyboardAvoidingView>
+			</GestureHandlerRootView>
 		</Modal>
 	);
 }
@@ -626,43 +570,6 @@ const styles = StyleSheet.create({
 		fontWeight: '600',
 		textAlign: 'center',
 		lineHeight: 13,
-	},
-	tabsRow: {
-		flexDirection: 'row',
-		borderRadius: 12,
-		padding: 4,
-		gap: 4,
-	},
-	tabBtn: {
-		flex: 1,
-		paddingVertical: 8,
-		paddingHorizontal: 10,
-		borderRadius: 9,
-		alignItems: 'center',
-	},
-	tabLabel: {
-		fontSize: 10,
-		fontWeight: '700',
-		letterSpacing: 0.4,
-	},
-	tabValue: {
-		fontSize: 13,
-		fontWeight: '700',
-		marginTop: 2,
-	},
-	pickerBox: {
-		borderRadius: 12,
-		padding: 4,
-		marginTop: 8,
-	},
-	androidPickerBtn: {
-		flex: 1,
-		flexDirection: 'row',
-		alignItems: 'center',
-		justifyContent: 'center',
-		gap: 8,
-		paddingVertical: 12,
-		borderRadius: 12,
 	},
 	input: {
 		borderWidth: 1,

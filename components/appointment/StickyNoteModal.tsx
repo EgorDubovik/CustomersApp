@@ -1,7 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Modal, Pressable, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { GestureHandlerRootView, ScrollView } from 'react-native-gesture-handler';
 import { SymbolView } from 'expo-symbols';
 import { API_URL } from '@/constants/Config';
 import { useAuth } from '@/context/AuthContext';
@@ -38,6 +38,7 @@ export default function StickyNoteModal({ visible, onClose, jobId, token, isDark
   const [date, setDate] = useState(new Date());
   const [selected, setSelected] = useState<number[]>([]);
   const [saving, setSaving] = useState(false);
+  const scrollRef = useRef<any>(null);
 
   useEffect(() => {
     if (visible) {
@@ -108,7 +109,7 @@ export default function StickyNoteModal({ visible, onClose, jobId, token, isDark
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={{ paddingBottom: 16, gap: 16 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+          <ScrollView ref={scrollRef} contentContainerStyle={{ paddingBottom: 16, gap: 16 }} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
             <TextInput
               value={text}
               onChangeText={setText}
@@ -149,6 +150,7 @@ export default function StickyNoteModal({ visible, onClose, jobId, token, isDark
                   minuteStep={15}
                   visibleItems={3}
                   accentColor={c.primary}
+                  externalScrollRef={scrollRef}
                 />
               </View>
             </View>
