@@ -1,4 +1,5 @@
 import { formatDate } from '@/components/scheduler/utils/TimeHelper';
+import { parseLocalDateTime } from '@/components/scheduler/utils/weeks';
 import { useColorScheme } from '@/components/useColorScheme';
 import { API_URL } from '@/constants/Config';
 import { useAuth } from '@/context/AuthContext';
@@ -58,7 +59,7 @@ const HERO_HANDLE_SPACE = 56;
 /** "Today", "Tue, Dec 9" or, outside this year, "Tue, Dec 9, 2027". */
 function visitDateLabel(date: string | Date | undefined) {
   if (!date) return '';
-  const d = new Date(date);
+  const d = parseLocalDateTime(date);
   const now = new Date();
   if (d.toDateString() === now.toDateString()) return 'Today';
   return formatDate(d, d.getFullYear() === now.getFullYear() ? 'DDD, MMM D' : 'DDD, MMM D, YYYY');
@@ -67,7 +68,7 @@ function visitDateLabel(date: string | Date | undefined) {
 /** "2 h", "1 h 30 min", "45 min" — empty when the range is missing or invalid. */
 function visitDurationLabel(start: string | Date | undefined, end: string | Date | undefined) {
   if (!start || !end) return '';
-  const minutes = Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60000);
+  const minutes = Math.round((parseLocalDateTime(end).getTime() - parseLocalDateTime(start).getTime()) / 60000);
   if (!Number.isFinite(minutes) || minutes <= 0) return '';
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;

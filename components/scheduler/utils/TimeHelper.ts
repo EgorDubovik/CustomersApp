@@ -5,7 +5,12 @@ export const formatDate = (date: Date | string | undefined, format: string, H = 
 			const [y, m, d] = date.split('-').map(Number);
 			date = new Date(y, m - 1, d); // LOCAL date
 		} else {
-			date = new Date(date);
+			const match = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(date);
+			if (match && !/[zZ]|[+-]\d{2}:?\d{2}$/.test(date)) {
+				date = new Date(+match[1], +match[2] - 1, +match[3], +match[4], +match[5], +(match[6] ?? 0));
+			} else {
+				date = new Date(date);
+			}
 		}
 	}
 	if (!(date instanceof Date)) {

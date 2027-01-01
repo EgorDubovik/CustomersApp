@@ -5,15 +5,16 @@ import {
   Text,
   Pressable,
   ActivityIndicator,
-  Platform,
   PanResponder,
   Alert,
 } from 'react-native';
-import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SymbolView } from 'expo-symbols';
 import { useRouter } from 'expo-router';
 import { API_URL } from '@/constants/Config';
+import { toManualIsoString } from '@/components/scheduler/utils/timeOffPresets';
+import WheelDateTimePicker, { roundToMinuteStep } from './WheelDateTimePicker';
 import { IAppointmentDetails } from './types';
 import { palette, styles } from './styles';
 
@@ -36,29 +37,12 @@ export default function CopyModal({ visible, onClose, appointment, token, isDark
   const [isFinishCurrentAppointment, setIsFinishCurrentAppointment] = useState(true);
   const [copyLoading, setCopyLoading] = useState(false);
 
-  // Set initial copy date to current time when modal opens
+  // Set initial copy date to next 15-min slot when modal opens
   useEffect(() => {
     if (visible) {
-      setCopyDate(new Date());
+      setCopyDate(roundToMinuteStep(new Date(), 15));
     }
   }, [visible]);
-
-  const openAndroidPicker = (mode: 'date' | 'time') => {
-    const current = copyDate;
-    DateTimePickerAndroid.open({
-      value: current,
-      mode,
-      onValueChange: (_, selected) => {
-        const next = new Date(current);
-        if (mode === 'date') {
-          next.setFullYear(selected.getFullYear(), selected.getMonth(), selected.getDate());
-        } else {
-          next.setHours(selected.getHours(), selected.getMinutes(), 0, 0);
-        }
-        setCopyDate(next);
-      },
-    });
-  };
 
   // Swipe gesture to close
   const panCopy = useRef(
@@ -79,8 +63,9 @@ export default function CopyModal({ visible, onClose, appointment, token, isDark
     if (copyLoading || !appointment || !token) return;
     setCopyLoading(true);
 
-    const timeFromStr = copyDate.toISOString();
-    const timeToStr = new Date(copyDate.getTime() + copyDurationHours * 3600_000).toISOString();
+    // Wall-clock ISO (same as create/edit) so local time isn't shifted by UTC offset
+    const timeFromStr = toManualIsoString(copyDate);
+    const timeToStr = toManualIsoString(new Date(copyDate.getTime() + copyDurationHours * 3600_000));
 
     try {
       const response = await fetch(`${API_URL}/appointments/copy/${appointment.id}`, {
@@ -119,6 +104,7 @@ export default function CopyModal({ visible, onClose, appointment, token, isDark
       visible={visible}
       onRequestClose={onClose}
     >
+      <GestureHandlerRootView style={{ flex: 1 }}>
       <Pressable style={styles.modalOverlay} onPress={onClose}>
         <Pressable onPress={(e) => e.stopPropagation()} style={[styles.modalCard, { backgroundColor: isDark ? '#1E293B' : '#FFFFFF', width: '100%', paddingBottom: Math.max(insets.bottom, 24) }]}>
           {/* Drag Handle */}
@@ -145,41 +131,15 @@ export default function CopyModal({ visible, onClose, appointment, token, isDark
           <View style={{ gap: 16 }}>
             <View style={{ gap: 6 }}>
               <Text style={[styles.stepperLabel, { color: c.textMuted }]}>Start Date & Time</Text>
-              {Platform.OS === 'ios' ? (
-                <View style={{ backgroundColor: isDark ? 'rgba(0,0,0,0.1)' : 'rgba(0,0,0,0.02)', borderRadius: 12, padding: 8 }}>
-                  <DateTimePicker
-                    value={copyDate}
-                    mode="datetime"
-                    display="spinner"
-                    onValueChange={(_event: any, selectedDate?: Date) => {
-                      if (selectedDate) setCopyDate(selectedDate);
-                    }}
-                    textColor={isDark ? '#F1F5F9' : '#1E293B'}
-                    style={{ height: 200, width: '100%' }}
-                  />
-                </View>
-              ) : (
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <Pressable
-                    onPress={() => openAndroidPicker('date')}
-                    style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12, borderRadius: 12, backgroundColor: c.inputBg, opacity: pressed ? 0.7 : 1 })}
-                  >
-                    <SymbolView name={{ ios: 'calendar', android: 'calendar_today', web: 'calendar_today' }} size={16} tintColor={c.primary} />
-                    <Text style={{ fontSize: 14, fontWeight: '700', color: c.text }}>
-                      {copyDate.toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' })}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => openAndroidPicker('time')}
-                    style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12, borderRadius: 12, backgroundColor: c.inputBg, opacity: pressed ? 0.7 : 1 })}
-                  >
-                    <SymbolView name={{ ios: 'clock', android: 'schedule', web: 'schedule' }} size={16} tintColor={c.primary} />
-                    <Text style={{ fontSize: 14, fontWeight: '700', color: c.text }}>
-                      {copyDate.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}
-                    </Text>
-                  </Pressable>
-                </View>
-              )}
+              <View style={{ backgroundColor: isDark ? 'rgba(0,0,0,0.12)' : 'rgba(0,0,0,0.02)', borderRadius: 12, paddingVertical: 6 }}>
+                <WheelDateTimePicker
+                  value={copyDate}
+                  onChange={setCopyDate}
+                  isDark={isDark}
+                  minuteStep={15}
+                  accentColor={c.primary}
+                />
+              </View>
             </View>
 
             <View style={{ gap: 6 }}>
@@ -255,6 +215,7 @@ export default function CopyModal({ visible, onClose, appointment, token, isDark
           </View>
         </Pressable>
       </Pressable>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

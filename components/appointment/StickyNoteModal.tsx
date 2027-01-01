@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SymbolView } from 'expo-symbols';
 import { API_URL } from '@/constants/Config';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
+import WheelDateTimePicker, { roundToMinuteStep } from './WheelDateTimePicker';
 import { palette, styles } from './styles';
 import { IStickyNote } from './types';
 import { getInitials } from './tabs/shared';
@@ -41,27 +42,10 @@ export default function StickyNoteModal({ visible, onClose, jobId, token, isDark
   useEffect(() => {
     if (visible) {
       setText('');
-      setDate(new Date());
+      setDate(roundToMinuteStep(new Date(), 15));
       setSelected(user?.id ? [user.id] : []);
     }
   }, [visible, user?.id]);
-
-  const openAndroidPicker = (mode: 'date' | 'time') => {
-    const current = date;
-    DateTimePickerAndroid.open({
-      value: current,
-      mode,
-      onValueChange: (_, d) => {
-        const next = new Date(current);
-        if (mode === 'date') {
-          next.setFullYear(d.getFullYear(), d.getMonth(), d.getDate());
-        } else {
-          next.setHours(d.getHours(), d.getMinutes(), 0, 0);
-        }
-        setDate(next);
-      },
-    });
-  };
 
   const employees = companyEmployees.filter((e) => e.active !== 0);
 
@@ -111,6 +95,7 @@ export default function StickyNoteModal({ visible, onClose, jobId, token, isDark
 
   return (
     <Modal animationType="slide" transparent visible={visible} onRequestClose={onClose}>
+      <GestureHandlerRootView style={{ flex: 1 }}>
       <Pressable style={styles.modalOverlay} onPress={onClose}>
         <Pressable
           onPress={(e) => e.stopPropagation()}
@@ -137,37 +122,12 @@ export default function StickyNoteModal({ visible, onClose, jobId, token, isDark
             {/* Remind on */}
             <View style={{ gap: 8 }}>
               <Text style={[styles.formLabel, { color: c.textMuted }]}>Remind on</Text>
-              {Platform.OS === 'ios' ? (
-                <View
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, backgroundColor: c.inputBg, borderWidth: 1, borderColor: c.cardBorder }}
-                >
-                  <SymbolView name={{ ios: 'calendar', android: 'calendar_today', web: 'calendar_today' }} size={14} tintColor={c.primary} />
-                  <Text style={{ fontSize: 14, fontWeight: '700', color: c.text }}>{formatDate(date, 'MMM DD, YYYY hh:mm A')}</Text>
-                </View>
-              ) : (
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <Pressable
-                    onPress={() => openAndroidPicker('date')}
-                    style={({ pressed }) => [
-                      { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, backgroundColor: c.inputBg, borderWidth: 1, borderColor: c.cardBorder },
-                      pressed && { opacity: 0.8 },
-                    ]}
-                  >
-                    <SymbolView name={{ ios: 'calendar', android: 'calendar_today', web: 'calendar_today' }} size={14} tintColor={c.primary} />
-                    <Text style={{ fontSize: 14, fontWeight: '700', color: c.text }}>{formatDate(date, 'MMM DD, YYYY')}</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => openAndroidPicker('time')}
-                    style={({ pressed }) => [
-                      { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, backgroundColor: c.inputBg, borderWidth: 1, borderColor: c.cardBorder },
-                      pressed && { opacity: 0.8 },
-                    ]}
-                  >
-                    <SymbolView name={{ ios: 'clock', android: 'schedule', web: 'schedule' }} size={14} tintColor={c.primary} />
-                    <Text style={{ fontSize: 14, fontWeight: '700', color: c.text }}>{formatDate(date, 'hh:mm A')}</Text>
-                  </Pressable>
-                </View>
-              )}
+              <View
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, backgroundColor: c.inputBg, borderWidth: 1, borderColor: c.cardBorder }}
+              >
+                <SymbolView name={{ ios: 'calendar', android: 'calendar_today', web: 'calendar_today' }} size={14} tintColor={c.primary} />
+                <Text style={{ fontSize: 14, fontWeight: '700', color: c.text }}>{formatDate(date, 'MMM DD, YYYY hh:mm A')}</Text>
+              </View>
 
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 {QUICK_ADD.map((q) => (
@@ -181,20 +141,16 @@ export default function StickyNoteModal({ visible, onClose, jobId, token, isDark
                 ))}
               </View>
 
-              {Platform.OS === 'ios' && (
-                <View style={{ backgroundColor: isDark ? 'rgba(0,0,0,0.1)' : 'rgba(0,0,0,0.02)', borderRadius: 12, padding: 8 }}>
-                  <DateTimePicker
-                    value={date}
-                    mode="datetime"
-                    display="spinner"
-                    onValueChange={(_: any, d: Date) => {
-                      if (d) setDate(d);
-                    }}
-                    textColor={isDark ? '#F1F5F9' : '#1E293B'}
-                    style={{ height: 160, width: '100%' }}
-                  />
-                </View>
-              )}
+              <View style={{ backgroundColor: isDark ? 'rgba(0,0,0,0.12)' : 'rgba(0,0,0,0.02)', borderRadius: 12, paddingVertical: 6 }}>
+                <WheelDateTimePicker
+                  value={date}
+                  onChange={setDate}
+                  isDark={isDark}
+                  minuteStep={15}
+                  visibleItems={3}
+                  accentColor={c.primary}
+                />
+              </View>
             </View>
 
             {/* Remind to */}
@@ -240,6 +196,7 @@ export default function StickyNoteModal({ visible, onClose, jobId, token, isDark
           </View>
         </Pressable>
       </Pressable>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

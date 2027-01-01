@@ -5,15 +5,16 @@ import {
   Text,
   Pressable,
   ActivityIndicator,
-  Platform,
   ScrollView,
   Alert,
 } from 'react-native';
-import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SymbolView } from 'expo-symbols';
 import { API_URL } from '@/constants/Config';
 import { useToast } from '@/context/ToastContext';
+import { parseLocalDateTime } from '@/components/scheduler/utils/weeks';
+import WheelDateTimePicker from './WheelDateTimePicker';
 import { IAppointmentDetails } from './types';
 import { palette, styles } from './styles';
 
@@ -47,11 +48,11 @@ export default function EditTimeModal({
   const [updateTimeLoading, setUpdateTimeLoading] = useState(false);
   const [selectedEditTab, setSelectedEditTab] = useState<'timeFrom' | 'timeTo'>('timeFrom');
 
-  // Initialize fields on open
+  // Initialize fields on open (parseLocalDateTime avoids UTC shifting wall-clock strings)
   useEffect(() => {
     if (visible && appointment) {
-      const start = appointment.start ? new Date(appointment.start) : new Date();
-      const end = appointment.end ? new Date(appointment.end) : new Date(start.getTime() + 2 * 3600_000);
+      const start = appointment.start ? parseLocalDateTime(appointment.start) : new Date();
+      const end = appointment.end ? parseLocalDateTime(appointment.end) : new Date(start.getTime() + 2 * 3600_000);
       setEditTimeFrom(start);
       setEditTimeTo(end);
       setTimeToIsSelected(false);
@@ -76,27 +77,6 @@ export default function EditTimeModal({
       setTimeToIsSelected(true);
       setEditTimeTo(selectedDate);
     }
-  };
-
-  const onEditTimeChange = (_event: any, selectedDate?: Date) => {
-    if (selectedDate) applyTimeChange(selectedEditTab, selectedDate);
-  };
-
-  const openAndroidPicker = (which: 'timeFrom' | 'timeTo', mode: 'date' | 'time') => {
-    const current = which === 'timeFrom' ? editTimeFrom : editTimeTo;
-    DateTimePickerAndroid.open({
-      value: current,
-      mode,
-      onValueChange: (_, selected) => {
-        const next = new Date(current);
-        if (mode === 'date') {
-          next.setFullYear(selected.getFullYear(), selected.getMonth(), selected.getDate());
-        } else {
-          next.setHours(selected.getHours(), selected.getMinutes(), 0, 0);
-        }
-        applyTimeChange(which, next);
-      },
-    });
   };
 
   const handleUpdateAppointmentTime = async () => {
@@ -141,6 +121,7 @@ export default function EditTimeModal({
       visible={visible}
       onRequestClose={onClose}
     >
+      <GestureHandlerRootView style={{ flex: 1 }}>
       <Pressable style={styles.modalOverlay} onPress={onClose}>
         <Pressable
           onPress={(e) => e.stopPropagation()}
@@ -228,40 +209,17 @@ export default function EditTimeModal({
               </View>
             )}
 
-            {/* Standard iOS spinner / Android dialog pickers */}
-            {Platform.OS === 'ios' ? (
-              <View style={{ backgroundColor: isDark ? 'rgba(0,0,0,0.1)' : 'rgba(0,0,0,0.02)', borderRadius: 12, padding: 8, marginTop: 8 }}>
-                <DateTimePicker
-                  value={selectedEditTab === 'timeFrom' ? editTimeFrom : editTimeTo}
-                  mode="datetime"
-                  display="spinner"
-                  onValueChange={onEditTimeChange}
-                  textColor={isDark ? '#F1F5F9' : '#1E293B'}
-                  style={{ height: 200, width: '100%' }}
-                />
-              </View>
-            ) : (
-              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
-                <Pressable
-                  onPress={() => openAndroidPicker(selectedEditTab, 'date')}
-                  style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12, borderRadius: 12, backgroundColor: c.inputBg, opacity: pressed ? 0.7 : 1 })}
-                >
-                  <SymbolView name={{ ios: 'calendar', android: 'calendar_today', web: 'calendar_today' }} size={16} tintColor={c.primary} />
-                  <Text style={{ fontSize: 14, fontWeight: '700', color: c.text }}>
-                    {formatDate(selectedEditTab === 'timeFrom' ? editTimeFrom : editTimeTo, 'MMM DD, YYYY')}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => openAndroidPicker(selectedEditTab, 'time')}
-                  style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12, borderRadius: 12, backgroundColor: c.inputBg, opacity: pressed ? 0.7 : 1 })}
-                >
-                  <SymbolView name={{ ios: 'clock', android: 'schedule', web: 'schedule' }} size={16} tintColor={c.primary} />
-                  <Text style={{ fontSize: 14, fontWeight: '700', color: c.text }}>
-                    {formatDate(selectedEditTab === 'timeFrom' ? editTimeFrom : editTimeTo, 'hh:mm A')}
-                  </Text>
-                </Pressable>
-              </View>
-            )}
+            {/* Unified wheel picker (15-min steps, matches web) */}
+            <View style={{ backgroundColor: isDark ? 'rgba(0,0,0,0.12)' : 'rgba(0,0,0,0.02)', borderRadius: 12, paddingVertical: 6, marginTop: 8 }}>
+              <WheelDateTimePicker
+                key={selectedEditTab}
+                value={selectedEditTab === 'timeFrom' ? editTimeFrom : editTimeTo}
+                onChange={(date) => applyTimeChange(selectedEditTab, date)}
+                isDark={isDark}
+                minuteStep={15}
+                accentColor={c.primary}
+              />
+            </View>
           </ScrollView>
 
           {/* Actions */}
@@ -294,6 +252,7 @@ export default function EditTimeModal({
           </View>
         </Pressable>
       </Pressable>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

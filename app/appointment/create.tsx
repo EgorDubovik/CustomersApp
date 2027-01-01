@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
+import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,6 +8,8 @@ import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { useColorScheme } from '@/components/useColorScheme';
 import ServiceModal from '@/components/appointment/ServiceModal';
+import WheelDateTimePicker, { roundToMinuteStep } from '@/components/appointment/WheelDateTimePicker';
+import { parseLocalDateTime } from '@/components/scheduler/utils/weeks';
 import { IService } from '@/components/appointment/types';
 import { palette } from '@/components/appointment/styles';
 
@@ -37,15 +38,16 @@ interface DraftService {
 
 const DEFAULT_DURATION_MS = 2 * 60 * 60 * 1000;
 
-/** Next round half hour — the web starts there too */
+/** Next round 15-minute slot — matches the wheel's 15-minute step */
 function defaultStart(param?: string): Date {
   if (param) {
-    const d = new Date(param);
-    if (!isNaN(d.getTime())) return d;
+    const d = parseLocalDateTime(param);
+    if (!isNaN(d.getTime())) return roundToMinuteStep(d, 15);
   }
   const d = new Date();
   d.setSeconds(0, 0);
-  d.setMinutes(d.getMinutes() < 30 ? 30 : 60);
+  const next = Math.ceil((d.getMinutes() + 1) / 15) * 15;
+  d.setMinutes(next);
   return d;
 }
 
@@ -176,24 +178,6 @@ export default function CreateAppointmentScreen() {
       setTimeToTouched(true);
       setTimeTo(date);
     }
-  };
-
-  const openAndroidPicker = (which: 'from' | 'to', mode: 'date' | 'time') => {
-    const current = which === 'from' ? timeFrom : timeTo;
-    DateTimePickerAndroid.open({
-      value: current,
-      mode,
-      minuteInterval: mode === 'time' ? 5 : undefined,
-      onValueChange: (_, selected) => {
-        const next = new Date(current);
-        if (mode === 'date') {
-          next.setFullYear(selected.getFullYear(), selected.getMonth(), selected.getDate());
-        } else {
-          next.setHours(selected.getHours(), selected.getMinutes(), 0, 0);
-        }
-        onTimeChange(next, which);
-      },
-    });
   };
 
   const toggleTech = (id: number) => setTechIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -347,35 +331,16 @@ export default function CreateAppointmentScreen() {
               );
             })}
           </View>
-          {Platform.OS === 'ios' ? (
-            <DateTimePicker
+          <View style={{ marginTop: 10 }}>
+            <WheelDateTimePicker
               key={editingTime}
               value={editingTime === 'from' ? timeFrom : timeTo}
-              mode="datetime"
-              display="spinner"
-              minuteInterval={5}
-              onValueChange={(_, date) => onTimeChange(date)}
-              textColor={c.text}
-              style={{ height: 200, width: '100%' }}
+              onChange={(date) => onTimeChange(date, editingTime)}
+              isDark={isDark}
+              minuteStep={15}
+              accentColor={c.primary}
             />
-          ) : (
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-              <Pressable
-                onPress={() => openAndroidPicker(editingTime, 'date')}
-                style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12, borderRadius: 12, backgroundColor: c.inputBg, opacity: pressed ? 0.7 : 1 })}
-              >
-                <SymbolView name={{ ios: 'calendar', android: 'calendar_today', web: 'calendar_today' }} size={16} tintColor={c.primary} />
-                <Text style={{ fontSize: 14, fontWeight: '700', color: c.text }}>{fmtDay(editingTime === 'from' ? timeFrom : timeTo)}</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => openAndroidPicker(editingTime, 'time')}
-                style={({ pressed }) => ({ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12, borderRadius: 12, backgroundColor: c.inputBg, opacity: pressed ? 0.7 : 1 })}
-              >
-                <SymbolView name={{ ios: 'clock', android: 'schedule', web: 'schedule' }} size={16} tintColor={c.primary} />
-                <Text style={{ fontSize: 14, fontWeight: '700', color: c.text }}>{fmtTime(editingTime === 'from' ? timeFrom : timeTo)}</Text>
-              </Pressable>
-            </View>
-          )}
+          </View>
         </View>
 
         {/* ─── Services ─── */}
